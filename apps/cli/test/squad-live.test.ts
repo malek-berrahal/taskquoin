@@ -36,13 +36,13 @@ test('moods follow the events: started, finished, failed, clean room', () => {
 
 test('the block fits every width, pixel art or text faces, no escape without colour, hostile file names marked', () => {
   let s = onSquadEvent(initialSquad(IDS, 0), { type: 'agent.started', agent: 'implementer' }, 0);
-  s = { ...s, edit: { file: 'src/\x1b[31mevil‮.php', add: 12, del: 3, files: 2 } };
+  s = { ...s, edit: { file: 'src/\x1b[31mevil\u202e.php', add: 12, del: 3, files: 2 } };
   for (const c of [caps(), caps({ colorDepth: 8 }), caps({ colorDepth: 4 }), caps({ charset: 'ascii' }), caps({ colorDepth: 0 })]) {
     for (const cols of [40, 60, 80, 100, 200]) {
       const lines = renderSquad(s, c, cols, 42_000, 3);
       for (const l of lines) assert.ok(displayWidth(visible(l)) <= cols - 1, `${cols} cols, depth ${c.colorDepth}: ${JSON.stringify(visible(l))}`);
       const all = lines.join('\n');
-      assert.ok(!/‮/.test(all) && !/\x1b\[31mevil/.test(all), 'the file name is neutralised');
+      assert.ok(!/\u202e/.test(all) && !/\x1b\[31mevil/.test(all), 'the file name is neutralised');
       if (c.colorDepth === 0) assert.ok(!all.includes('\x1b'), 'no escape without colour');
     }
   }
