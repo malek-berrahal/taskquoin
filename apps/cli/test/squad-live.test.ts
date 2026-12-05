@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { initialSquad, liveSquad, onSquadEvent, renderSquad } from '../src/squad-live.ts';
-import { SPRITE_ROWS } from '../src/tui/components/mascots.ts';
+import { SCENE_ROWS, SPRITE_ROWS } from '../src/tui/components/mascots.ts';
 import { displayWidth } from '../src/i18n/width.ts';
 import type { Caps } from '../src/tui/caps.ts';
 
@@ -46,7 +46,9 @@ test('the block fits every width, pixel art or text faces, no escape without col
       if (c.colorDepth === 0) assert.ok(!all.includes('\x1b'), 'no escape without colour');
     }
   }
-  assert.equal(renderSquad(s, caps(), 100, 0, 0).length, 1 + SPRITE_ROWS + 2, 'title, the sprites, names, notes');
+  assert.equal(renderSquad(s, caps(), 100, 0, 0).length, 1 + SCENE_ROWS + 2, 'room enough: the desk scenes from the pixel art');
+  assert.equal(renderSquad(s, caps({ rows: 24 }), 100, 0, 0).length, 1 + SPRITE_ROWS + 2, 'a short terminal: the small mascots');
+  assert.equal(renderSquad(s, caps(), 80, 0, 0).length, 1 + SPRITE_ROWS + 2, 'a narrower one too');
   assert.match(visible(renderSquad(s, caps({ colorDepth: 0 }), 100, 0, 0).join('\n')), /Bino — .*evil/);
 });
 

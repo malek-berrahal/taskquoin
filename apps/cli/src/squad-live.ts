@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Caps } from './tui/caps.ts';
-import { face, mascotOf, mascotToken, pixelArt, sprite, spriteWidth, type Mood } from './tui/components/mascots.ts';
+import { face, mascotOf, mascotToken, pixelArt, scene, sceneWidth, sprite, spriteWidth, type Mood } from './tui/components/mascots.ts';
 import { paint } from './tui/tokens.ts';
 import { clip, duration, fit } from './tui/text.ts';
 import { n as nz } from './tui/neutral.ts';
@@ -19,7 +19,7 @@ export interface Edit { file: string; add: number; del: number; files: number }
 export interface SquadState { members: Member[]; edit?: Edit; clean?: 'running' | 'green' | 'red'; startedAt: number }
 
 const NAMES = { archi: 'Archi', bino: 'Bino', pipo: 'Pipo' } as const;
-const CARD = 22;
+const CARD = 22; const BIG = 33;
 
 export function initialSquad(ids: string[], now: number): SquadState {
   return { startedAt: now, members: [...new Set(ids)].map(id => ({ id, mood: 'waiting' as Mood, note: t('squad.waiting') })) };
@@ -58,12 +58,16 @@ export function renderSquad(s: SquadState, caps: Caps, columns: number, now: num
   const cleanLine = s.clean ? [paint(s.clean === 'red' ? 'red' : s.clean === 'green' ? 'mint' : 'cyan', fit(t(`squad.clean.${s.clean}`), columns - 1), caps)] : [];
   const cards = s.members.slice(0, Math.floor((columns - 1) / CARD));
   if (pixelArt(caps) && cards.length === s.members.length && cards.length) {
+    // The desk scenes from the owner's pixel art when the terminal has room for them, the small mascots otherwise.
+    const big = (columns - 1) >= s.members.length * BIG && caps.rows >= 32;
+    const card = big ? BIG : CARD;
     const rows: string[] = [];
-    const sprites = cards.map(m => sprite(mascotOf(m.id), caps, m.mood === 'working' ? frame : 0));
-    for (let r = 0; r < sprites[0].length; r++) rows.push(cards.map((m, i) => (sprites[i][r] ?? '') + ' '.repeat(CARD - spriteWidth(mascotOf(m.id)))).join(''));
+    const sprites = cards.map(m => (big ? scene(mascotOf(m.id), m.mood, caps, frame) : sprite(mascotOf(m.id), caps, m.mood === 'working' ? frame : 0)));
+    const width = (m: Member) => (big ? sceneWidth(mascotOf(m.id)) : spriteWidth(mascotOf(m.id)));
+    for (let r = 0; r < sprites[0].length; r++) rows.push(cards.map((m, i) => (sprites[i][r] ?? '') + ' '.repeat(card - width(m))).join(''));
     const glyph = (m: Member) => (m.mood === 'done' ? '✔' : m.mood === 'failed' ? '✖' : m.mood === 'working' ? '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[frame % 10] : 'z');
-    rows.push(cards.map(m => paint(mascotToken(mascotOf(m.id)), fit(`${name(m)} ${glyph(m)}${since(m)}`, CARD - 1), caps) + ' ').join(''));
-    rows.push(cards.map(m => paint(m.mood === 'failed' ? 'red' : 'muted', fit(note(m), CARD - 1), caps) + ' ').join(''));
+    rows.push(cards.map(m => paint(mascotToken(mascotOf(m.id)), fit(`${name(m)} ${glyph(m)}${since(m)}`, card - 1), caps) + ' ').join(''));
+    rows.push(cards.map(m => paint(m.mood === 'failed' ? 'red' : 'muted', fit(note(m), card - 1), caps) + ' ').join(''));
     return [head, ...rows, ...cleanLine].map(l => clip(l, columns - 1));
   }
   return [head, ...s.members.map(m => `${face(mascotOf(m.id), m.mood, caps)} ${paint(mascotToken(mascotOf(m.id)), name(m), caps)} — ${note(m)}${since(m)}`), ...cleanLine].map(l => clip(l, columns - 1));

@@ -105,7 +105,8 @@ when your tests run and whether they are green.
 
 The moods come from the run's own events only (an agent started, finished, failed; the tests' result); the faces and
 the animation are decoration. In a terminal with 256 or 24-bit colours the mascots are pixel art (two pixels per
-character cell); with fewer colours, ASCII or `TASKQUOIN_PLAIN=1` they are text faces (`[O-O] tac tac`); with
+character cell): their desk scenes from the character sheet when the terminal has room (about 100 columns and 32 rows —
+Bino types and Pipo's pipe smokes, frame by frame), small mascots otherwise; with fewer colours, ASCII or `TASKQUOIN_PLAIN=1` they are text faces (`[O-O] tac tac`); with
 `TERM=dumb` or in a pipe nothing is drawn and the console keeps its plain lines.
 
 ## The commands
