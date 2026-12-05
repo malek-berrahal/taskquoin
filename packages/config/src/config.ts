@@ -128,13 +128,49 @@ export interface DetectedAIs { env: string[]; ollamaModels: string[] }
 
 const commentOut = (yaml: string, indent = '') => yaml.trimEnd().split('\n').map(l => `${indent}# ${l}`).join('\n');
 
+/** Bundled third-party skills (skills/<name>) proposed to the implementer, commented out: uncommenting one is the owner's choice. */
+const PROPOSED_SKILLS: [name: string, note: string][] = [
+  ['ponytail', 'the smallest complete change (bundled with Taskquoin, MIT, DietrichGebert/ponytail)'],
+  ['unslop', 'UI that stops looking AI-generated, for screens and pages (bundled with Taskquoin, CC BY 4.0, Damir Sokolovsky, heydamir/unslop)'],
+];
+function proposeSkills(c: TaskquoinConfig, text: string): string {
+  const skills = c.agents.implementer?.skills;
+  const todo = PROPOSED_SKILLS.filter(([n]) => !skills?.includes(n));
+  if (!skills?.length || !todo.length) return text;
+  const lines = text.split('\n');
+  let end = lines.indexOf('    skills:', lines.indexOf('  implementer:')) + 1;
+  while (lines[end]?.startsWith('      - ')) end++;
+  lines.splice(end, 0, ...todo.flatMap(([n, note]) => [`      ## proposed: ${n}, ${note}; uncomment to use it`, `      # - ${n}`]));
+  return lines.join('\n');
+}
+
+/** Goldfish plan reviewers from Google's Elephant-Goldfish Model (skills/egm-*, Apache-2.0): fresh, read-only, on the challenger's runtime. */
+const GOLDFISH: [id: string, skill: string, what: string][] = [
+  ['goldfish-design', 'egm-design', 'architecture, scale and unmitigated risks of the plan'],
+  ['goldfish-readiness', 'egm-implementation-readiness', 'can the plan be coded with no design decision left to the implementer'],
+];
+function proposeGoldfish(c: TaskquoinConfig, text: string): string {
+  const ch = c.agents.challenger;
+  if (!ch || ch.runtime === 'api' || GOLDFISH.some(([id]) => c.agents[id])) return text;
+  const agents = Object.fromEntries(GOLDFISH.map(([id, skill, what]) => [id, { runtime: ch.runtime, ...(ch.model ? { model: ch.model } : {}),
+    description: `Goldfish reviewer (Google's Elephant-Goldfish Model): ${what}`,
+    prompt: 'Mode: REVIEW. Your target document is the plan in your task, all of it; your Target Standard is the reference file of your skill. Read it as a newcomer with no history of the project.',
+    capabilities: { 'fs.read': ['**'] }, skills: [skill] }]));
+  const lines = text.split('\n'); const at = lines.indexOf('agents:');
+  lines.splice(lines.findIndex((l, i) => i > at && /^\S/.test(l)), 0,
+    "  ## ── proposed: two Goldfish reviewers of the plan from Google's Elephant-Goldfish Model (skills egm-*, bundled with Taskquoin, Apache-2.0), fresh and read-only.",
+    '  ## ── Uncomment them, then list them in workflow.challengers, e.g. challengers: [challenger, goldfish-design, goldfish-readiness]',
+    commentOut(YAML.stringify(agents, { lineWidth: 0 }), '  '));
+  return lines.join('\n');
+}
+
 /**
  * taskquoin.yaml text. With `detected` AIs, adds them as COMMENTED suggestions (providers, a `security` judge inside
  * `agents`, a `workflow`): uncommenting them is the project's consent to send its code there (multi-LLM A).
  */
 export function renderConfig(c: TaskquoinConfig, detected?: DetectedAIs): string {
-  const text = '# Taskquoin project configuration — see docs/architecture.md. Protected: agents can never edit this file.\n' +
-    YAML.stringify(c, { lineWidth: 0 });
+  const text = proposeGoldfish(c, proposeSkills(c, '# Taskquoin project configuration — see docs/architecture.md. Protected: agents can never edit this file.\n' +
+    YAML.stringify(c, { lineWidth: 0 })));
   const remote = KNOWN_PROVIDERS.filter(p => detected?.env.includes(p.env));
   const local = detected?.ollamaModels[0];
   if (!remote.length && !local) return text;

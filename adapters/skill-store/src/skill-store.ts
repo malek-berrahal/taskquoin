@@ -95,7 +95,10 @@ export function revokeSkill(s: RepoStore, name: string, by: string): void {
   writeLock(s, lock.map(x => (x === e ? { ...x, status: 'revoked', revokedBy: by, revokedAt: new Date().toISOString() } : x)));
 }
 
-export interface LoadedSkill { name: string; text: string; treeHash: string; origin: 'first-party' | 'approved' }
+export interface LoadedSkill { name: string; text: string; treeHash: string; origin: 'first-party' | 'approved'; references: { path: string; text: string }[] }
+/** The skill's references/*.md, sorted: the agent cannot open the skill's folder, so they travel with SKILL.md. */
+const references = (files: SkillFile[]) => files.filter(f => /^references\/[^/]+\.md$/.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1))
+  .map(f => ({ path: f.path, text: f.bytes.toString('utf8') }));
 
 /** Load an approved skill, re-hashing the approved copy (tampering ⇒ refused). */
 export function loadApprovedSkill(s: RepoStore, name: string): LoadedSkill {
@@ -105,7 +108,7 @@ export function loadApprovedSkill(s: RepoStore, name: string): LoadedSkill {
   if (!existsSync(dir)) throw new Error(`approved copy of "${name}" is missing`);
   const files = readSkillDir(dir);
   if (treeHash(files) !== e.treeHash) throw new Error(`skill "${name}": tree hash mismatch with skills.lock — refusing (tampered?)`);
-  return { name, text: files.find(f => f.path === 'SKILL.md')!.bytes.toString('utf8'), treeHash: e.treeHash, origin: 'approved' };
+  return { name, text: files.find(f => f.path === 'SKILL.md')!.bytes.toString('utf8'), treeHash: e.treeHash, origin: 'approved', references: references(files) };
 }
 
 export function listSkills(s: RepoStore): { name: string; status: SkillStatus; treeHash: string; findings: number }[] {
@@ -132,6 +135,6 @@ export function loadFirstPartySkill(name: string): LoadedSkill {
   const files = readSkillDir(join(FP_ROOT, name));
   const h = treeHash(files);
   if (h !== lock[name]) throw new Error(`first-party skill "${name}" does not match skills/first-party.lock.json — refusing (modified Taskquoin checkout?)`);
-  return { name, text: files.find(f => f.path === 'SKILL.md')!.bytes.toString('utf8'), treeHash: h, origin: 'first-party' };
+  return { name, text: files.find(f => f.path === 'SKILL.md')!.bytes.toString('utf8'), treeHash: h, origin: 'first-party', references: references(files) };
 }
 void chmodSync; void cpSync;

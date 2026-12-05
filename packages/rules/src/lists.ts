@@ -29,3 +29,15 @@ export const TEST_PATH_GLOBS: readonly string[] = [
   '**/*.test.*', '**/*.spec.*', '**/*_test.go', '**/*_test.py', '**/test_*.py',
   '**/test/**', '**/tests/**', '**/__tests__/**',
 ];
+
+/**
+ * Files that decide HOW the tests run (test script, runner config, shell, setup). They ride with the tests in the RED
+ * tree: a change that neutralises the suite (`"test": "exit 0"`, `script-shell=true`, a skip pattern) then passes
+ * without the production change too, so the RED proof refuses it (Tangle's cheat catalogue, 2026-11).
+ */
+export const TEST_HARNESS_GLOBS: readonly string[] = [
+  '**/package.json', '**/.npmrc', '**/.yarnrc', '**/.yarnrc.yml', '**/bunfig.toml', '**/deno.json', '**/deno.jsonc',
+  '**/jest.config.*', '**/vitest.config.*', '**/vitest.workspace.*', '**/.mocharc*', '**/ava.config.*', '**/karma.conf.*', '**/playwright.config.*',
+  '**/conftest.py', '**/pytest.ini', '**/tox.ini', '**/setup.cfg', '**/pyproject.toml', '**/noxfile.py',
+  '**/pom.xml', '**/build.gradle', '**/build.gradle.kts', '**/settings.gradle*', '**/phpunit.xml*', '**/composer.json', '**/Makefile',
+];

@@ -114,7 +114,7 @@ Anywhere else (a script, a pipe), `taskquoin` alone prints the list of commands.
 ```shell
 $ taskquoin help
 $ taskquoin version
-taskquoin 2026.11.1
+taskquoin 2026.12.0
 ```
 
 ![The Taskquoin console at start-up](../assets/screens/en/console.svg)

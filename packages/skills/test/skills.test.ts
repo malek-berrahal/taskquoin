@@ -10,7 +10,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { auditSkill, treeHash, validateSkill, type SkillFile } from '../src/index.ts';
 
 const md = (fm: string, body = '# T\n') => `---\n${fm}\n---\n\n${body}`;
@@ -41,6 +41,21 @@ test('the shipped first-party skills are valid and pass the audit without high/c
   for (const n of ['tdd', 'planning-contract', 'code-review', 'security-review']) {
     const f = [file('SKILL.md', readFileSync(new URL(`../../../skills/${n}/SKILL.md`, import.meta.url), 'utf8'))];
     assert.deepEqual(validateSkill(n, f, { firstParty: true }).errors, [], n);
+    assert.deepEqual(auditSkill(f).filter(x => x.severity === 'high' || x.severity === 'critical'), [], n);
+  }
+});
+
+test('bundled third-party skills: valid, audited, upstream pinned to a commit, shipped with their license', () => {
+  const LICENSE_TEXT: Record<string, RegExp> = { MIT: /^MIT License/, 'CC-BY-4.0': /Attribution 4\.0 International/, 'Apache-2.0': /Apache License\s+Version 2\.0/ };
+  for (const n of ['ponytail', 'unslop', 'egm-design', 'egm-implementation-readiness']) {
+    const root = new URL(`../../../skills/${n}/`, import.meta.url);
+    const read = (p: string) => readFileSync(new URL(p, root), 'utf8');
+    const f = ['SKILL.md', 'LICENSE', ...(existsSync(new URL('references/', root)) ? readdirSync(new URL('references/', root)).map(r => `references/${r}`) : [])].map(p => file(p, read(p)));
+    const v = validateSkill(n, f);
+    assert.deepEqual(v.errors, [], n);
+    assert.match(v.meta!.metadata?.upstream ?? '', /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, `${n}: metadata.upstream = <owner/repo@full commit>`);
+    assert.ok(v.meta!.license, `${n}: license field`);
+    assert.match(read('LICENSE'), LICENSE_TEXT[v.meta!.license!] ?? /^$/, `${n}: LICENSE file matches the license field`);
     assert.deepEqual(auditSkill(f).filter(x => x.severity === 'high' || x.severity === 'critical'), [], n);
   }
 });

@@ -181,9 +181,18 @@ the agent's turns.
     maxTurns: 40
     skills:
       - tdd
+      ## proposed: ponytail, the smallest complete change (bundled with Taskquoin, MIT, DietrichGebert/ponytail); uncomment to use it
+      # - ponytail
+      ## proposed: unslop, UI that stops looking AI-generated, for screens and pages (bundled with Taskquoin, CC BY 4.0, Damir Sokolovsky, heydamir/unslop); uncomment to use it
+      # - unslop
 ```
 
 The implementer can write files and run a small allowlist of test commands (`shell.run`) so it can work test-first.
+The commented lines are proposals: uncomment `ponytail` (the smallest change that fully solves the task) or `unslop`
+(UI that stops looking AI-generated) to give the implementer that
+[bundled skill](../guides/skills.md#bundled-third-party-skills-ponytail-and-unslop). Further down, two commented-out
+agents, `goldfish-design` and `goldfish-readiness`, are proposed as extra challengers of the plan: see
+[Goldfish reviewers](../guides/skills.md#goldfish-reviewers-from-googles-elephant-goldfish-model).
 Those commands run inside the runtime's own OS sandbox, with no network. Even so, its test run is only for its own
 feedback: the result that counts is the one Taskquoin produces in Verify.
 

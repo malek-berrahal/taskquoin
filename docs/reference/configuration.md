@@ -216,7 +216,7 @@ An `api` agent cannot be `planner` or `implementer` (they need tools).
 | Default | none |
 | Names | lowercase letters, digits and single hyphens |
 
-First-party skills (`planning-contract`, `tdd`, `code-review`, `security-review`) or skills you imported and approved. If one
+First-party skills (`planning-contract`, `tdd`, `code-review`, `security-review`, and the bundled `ponytail` (MIT), `unslop` (CC BY 4.0), `egm-design` and `egm-implementation-readiness` (Apache-2.0, from Google's Elephant-Goldfish Model)) or skills you imported and approved. If one
 cannot be loaded, the agent cannot start. See the [skills guide](../guides/skills.md).
 
 ```yaml

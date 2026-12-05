@@ -28,7 +28,7 @@ import { jsonOut, n, nBlock, nCut, nLog } from './tui/neutral.ts';
 import type { Caps } from './tui/caps.ts';
 import { renderTimeline, timelineLine } from './tui/components/timeline.ts';
 import { resolveAgentSkills, skillsBlock } from './skills-cli.ts';
-import { matchGlob, SECRET_READ_GLOBS, selectInheritedRoots, TEST_PATH_GLOBS } from '@taskquoin/rules';
+import { matchGlob, SECRET_READ_GLOBS, selectInheritedRoots, TEST_HARNESS_GLOBS, TEST_PATH_GLOBS } from '@taskquoin/rules';
 /** Never sent to any judge (multi-LLM A3): the same names Taskquoin masks and denies elsewhere. */
 const isSecretPath = (p: string) => SECRET_READ_GLOBS.some(g => matchGlob(g, p));
 
@@ -308,7 +308,7 @@ function deps(c: CliContext, state: RunState, git: GitWorkspace): WorkflowDeps {
       changes: (t) => git.changes(base, t),
       gitlinks: (t) => git.gitlinks(t),
       commit: (t, m) => git.commitTree(t, base, branch, m),
-      redTree: (t) => git.redTree(base, t, (p) => TEST_PATH_GLOBS.some(g => matchGlob(g, p))),
+      redTree: (t) => git.redTree(base, t, (p) => [...TEST_PATH_GLOBS, ...TEST_HARNESS_GLOBS].some(g => matchGlob(g, p))),
       judgeDiff: (t) => git.judgeDiff(base, t, isSecretPath),
       changedTexts: (t, budget) => git.changedTexts(base, t, isSecretPath, budget),
     },
@@ -361,7 +361,7 @@ function report(c: CliContext, s: RunState) {
   if (p) {
     const gate = gateWord(p.node);
     const att = s.attempts;
-    const ignored = s.artifacts[`ignored-${att}`] ? t('workflow.report.ignoredNote', { n: att }) : '';
+    const ignored = (s.artifacts[`ignored-${att}`] ? t('workflow.report.ignoredNote', { n: att }) : '') + (s.artifacts[`signals-${att}`] ? `, signals-${att}` : ''); // i18n-ok: artifact id
     const what = gate === 'plan' ? t('workflow.report.planArtifacts') : t('workflow.report.diffArtifacts', { n: att, ignored });
     c.out(`  ${labels[0]}taskquoin show ${n(s.runId)} ${what}`); // i18n-ok: command line to type
     c.out(`  ${labels[1]}${t('workflow.report.approveCmd', { run: n(s.runId), gate, hash: p.binding.slice(0, 12) })}`);

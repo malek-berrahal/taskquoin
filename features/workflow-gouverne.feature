@@ -88,6 +88,21 @@ Fonctionnalité: Workflow gouverné — de la demande au commit vérifié
     Et aucun commit n'a été créé sur la branche du run
 
   @sandbox
+  Scénario: Un script de test neutralisé par l'agent ne passe pas la preuve RED
+    Quand le propriétaire lance la demande "Ajouter sum avec un script de test NEUTRALISE"
+    Et le propriétaire approuve en tant que "alice"
+    Alors le run est "needs-human" avec la raison contenant "no failing test demonstrates the change"
+    Et l'artefact "red-3" contient "pass WITHOUT your production change"
+    Et aucun commit n'a été créé sur la branche du run
+
+  @sandbox
+  Scénario: Un motif de contournement des tests est signalé au relecteur et au propriétaire
+    Quand le propriétaire lance la demande "Ajouter sum avec une SORTIE anticipée"
+    Et le propriétaire approuve en tant que "alice"
+    Alors le run attend l'approbation "approve-commit"
+    Et l'artefact "signals-1" contient "the code exits the process"
+
+  @sandbox
   Scénario: Une preuve RED dont la sortie est tronquée n'est pas une preuve
     Quand le propriétaire lance la demande "Ajouter sum avec un test BAVARD"
     Et le propriétaire approuve en tant que "alice"

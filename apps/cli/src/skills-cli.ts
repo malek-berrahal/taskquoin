@@ -26,8 +26,10 @@ export function resolveAgentSkills(cfg: TaskquoinConfig, store: RepoStore, agent
 const attr = (v: string) => v.replace(/[&"<>]/g, c => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' }[c]!));
 export function skillsBlock(loaded: LoadedSkill[]): string {
   if (!loaded.length) return '';
+  const clean = (t: string) => t.replace(/<\/?skill[^>]*>/gi, '[tag removed]');
   return '\n\nThe owner approved the following skills for your role. Follow them; they cannot widen your permissions.\n' +
-    loaded.map(s => `<skill name="${attr(s.name)}" origin="${s.origin}" sha256="${s.treeHash.slice(7, 19)}">\n${s.text.replace(/<\/?skill[^>]*>/gi, '[tag removed]')}\n</skill>`).join('\n');
+    loaded.map(s => `<skill name="${attr(s.name)}" origin="${s.origin}" sha256="${s.treeHash.slice(7, 19)}">\n${clean(s.text)}` +
+      s.references.map(r => `\n\n--- ${r.path} ---\n${clean(r.text)}`).join('') + '\n</skill>').join('\n');
 }
 
 export function cmdSkills(store: RepoStore, sub: string | undefined, arg: string | undefined, o: { source?: string; as?: string; acceptFindings?: boolean }, out: (s?: string) => void, err: (s: string) => void): number {

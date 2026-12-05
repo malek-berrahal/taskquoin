@@ -14,7 +14,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, statSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { repoStore } from '@taskquoin/store-fs';
-import { approveSkill, importSkill, listSkills, loadApprovedSkill, loadFirstPartySkill, revokeSkill } from '../src/index.ts';
+import { fileURLToPath } from 'node:url';
+import { treeHash } from '@taskquoin/skills';
+import { approveSkill, firstPartyLock, importSkill, listSkills, loadApprovedSkill, loadFirstPartySkill, readSkillDir, revokeSkill } from '../src/index.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'tq-skst-')));
 const ws = join(root, 'ws'); mkdirSync(ws);
@@ -79,9 +81,20 @@ test('first-party skills load only when they match the shipped lock', () => {
   const t = loadFirstPartySkill('tdd');
   assert.match(t.text, /RED/);
   assert.throws(() => loadFirstPartySkill('does-not-exist'), /unknown first-party skill/);
+  assert.deepEqual(t.references, []);
+});
+
+test("a skill's references/*.md travel with it (the agent cannot open the skill's folder), sorted, text only", () => {
+  const u = loadFirstPartySkill('unslop');
+  assert.deepEqual(u.references.map(r => r.path), ['references/cjk.md', 'references/effects.md', 'references/refs.md', 'references/rtl.md', 'references/signs.md', 'references/tokens.md', 'references/visuals.md']);
+  assert.match(u.references.find(r => r.path === 'references/signs.md')!.text, /^# Signs of slop/);
 });
 
 test('the shipped first-party lock matches the skills on disk (run `npm run skills:lock` after editing a skill)', async () => {
   const { computeFirstPartyLock, firstPartyLock } = await import('../src/index.ts');
   assert.deepEqual(firstPartyLock(), computeFirstPartyLock());
+});
+
+test("the project's own Claude Code copies of the bundled skills (.claude/skills) are the shipped ones", () => {
+  for (const n of ['ponytail', 'unslop']) assert.equal(treeHash(readSkillDir(fileURLToPath(new URL(`../../../.claude/skills/${n}`, import.meta.url)))), firstPartyLock()[n], n);
 });
