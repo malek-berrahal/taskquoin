@@ -149,7 +149,7 @@ function dash(o: { alive?: boolean; state?: Record<string, unknown>; model?: str
   const state = {
     runId: ID, workflow: 'feature-governed', request: 'add a sum function', status: 'running', current: 'implement', revision: 1, attempts: 1, branch: 'taskquoin/sum',
     artifacts: { plan: 'a'.repeat(64), challenge: 'b'.repeat(64) }, approvals: {},
-    history: [{ node: 'recall', outcome: 'no-memory', at: at(1) }, { node: 'plan', outcome: 'planned', at: at(2) }, { node: 'challenge', outcome: 'challenged:APPROVE', at: at(3) }, { node: 'approve-plan', outcome: 'approved-by:Malek', at: at(4) }],
+    history: [{ node: 'recall', outcome: 'no-memory', at: at(1) }, { node: 'plan', outcome: 'planned', at: at(2) }, { node: 'challenge', outcome: 'challenged:APPROVE', at: at(3) }, { node: 'approve-plan', outcome: 'approved-by:Alice', at: at(4) }],
     ...o.state,
   };
   const ev = (k: number, type: string, x: Record<string, unknown> = {}) => ({ type, ts: at(k), runId: ID, ...x });
@@ -159,7 +159,7 @@ function dash(o: { alive?: boolean; state?: Record<string, unknown>; model?: str
     ev(2, 'node.transition', { node: 'plan', outcome: 'planned', next: 'challenge' }), ev(2, 'agent.started', { agent: 'challenger', runtime: 'codex', label: 'Codex' }),
     ev(3, 'agent.finished', { agent: 'challenger', runtime: 'codex', label: 'Codex', status: 'completed', durationMs: 8100, model: 'gpt-codex' }),
     ev(3, 'node.transition', { node: 'challenge', outcome: 'challenged:APPROVE', next: 'approve-plan' }), ev(3, 'run.waiting-approval', { node: 'approve-plan' }),
-    ev(4, 'approval', { node: 'approve-plan', approvedBy: 'Malek' }), ev(4, 'node.transition', { node: 'approve-plan', outcome: 'approved-by:Malek', next: 'implement' }),
+    ev(4, 'approval', { node: 'approve-plan', approvedBy: 'Alice' }), ev(4, 'node.transition', { node: 'approve-plan', outcome: 'approved-by:Alice', next: 'implement' }),
     ev(5, 'agent.started', { agent: 'implementer', runtime: 'claude', label: 'Claude Code' }),
   ];
   writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
@@ -179,7 +179,7 @@ test('the Dashboard\'s office comes from the control store: cards from the steps
   assert.equal(o.cards[1]!.last!.add, undefined);
   assert.deepEqual(o.step, { index: 4, label: 'Implementation', marks: ['done', 'done', 'done', 'running', 'pending', 'pending', 'pending', 'pending', 'pending'] });
   assert.deepEqual(o.log.map(l => [l.who ?? l.subject, l.text]), [
-    ['archi', 'drafting the plan… · Claude Code'], ['archi', 'done in 6 s'], ['pipo', 'reviewing… · Codex'], ['pipo', 'done in 8 s'], ['Taskquoin', 'run waiting-approval at approve-plan'], ['Taskquoin', 'approved by Malek'], ['bino', 'writing the code… · Claude Code'],
+    ['archi', 'drafting the plan… · Claude Code'], ['archi', 'done in 6 s'], ['pipo', 'reviewing… · Codex'], ['pipo', 'done in 8 s'], ['Taskquoin', 'run waiting-approval at approve-plan'], ['Taskquoin', 'approved by Alice'], ['bino', 'writing the code… · Claude Code'],
   ]);
   // a process that is not known alive is never shown working
   const dead = officeOfDashboard(dash({ alive: false }), now);
