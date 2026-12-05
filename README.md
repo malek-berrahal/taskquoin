@@ -6,7 +6,7 @@ not merely written in a prompt.
 
 ![The Taskquoin console: the squad with each agent's real verdict, and the commands](docs/assets/screens/en/console.svg)
 
-> **Status: 2026.11.1 — alpha.** Tested on Linux (WSL2, ext4) with Claude Code 2.1.327, Codex 0.157.1 and
+> **Status: 2026.12.0 — alpha.** Tested on Linux (WSL2, ext4) with Claude Code 2.1.327, Codex 0.157.1 and
 > OpenCode 1.19.5; macOS and Windows are not verified yet. Screens in this README come from a demo repository with
 > simulated AI agents; every command shown is the real CLI.
 

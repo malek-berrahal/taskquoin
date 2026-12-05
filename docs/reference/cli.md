@@ -180,7 +180,7 @@ $ taskquoin accept-risk challenger connector.write --reason "read-only reviewer,
 
 ```console
 $ taskquoin version
-taskquoin 2026.11.1
+taskquoin 2026.12.0
 ```
 
 Exit `0`.

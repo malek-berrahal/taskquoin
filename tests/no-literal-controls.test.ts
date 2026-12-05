@@ -1,7 +1,7 @@
 /**
  * PROVES: no tracked .ts/.mjs/.cjs/.json/.md/.feature/.yml/.yaml/.sh/.py/.toml/.txt file (code, data, docs, Gherkin,
  * CI, shell) holds a literal C0/C1 control (except newline and tab), bidi control or invisible character;
- * U+200C/U+200D (Persian and Hindi text) are allowed in .json and .md only.
+ * U+200C/U+200D (Persian and Hindi text) and U+FE0F (emoji presentation, e.g. in a bundled skill) are allowed in .json and .md only.
  * An editor or a tool can turn a \u escape into the real character (and a literal U+2028 ends a JS regex literal).
  * DOES NOT PROVE: untracked files.
  */
@@ -24,7 +24,7 @@ test('no literal control, bidi or invisible character in tracked sources', () =>
     text.split('\n').forEach((line, i) => {
       for (const m of line.matchAll(FORBIDDEN)) {
         const cp = m[0].codePointAt(0)!;
-        if (natural && (cp === 0x200c || cp === 0x200d)) continue;
+        if (natural && (cp === 0x200c || cp === 0x200d || cp === 0xfe0f)) continue;
         bad.push(`${f}:${i + 1} U+${cp.toString(16).toUpperCase().padStart(4, '0')}`);
       }
     });

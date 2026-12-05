@@ -11,7 +11,8 @@
  * decided by Verify on the host (sandboxed), never by a model; agents never commit; landing gate on every changed path,
  * case-insensitive; submodules refused; adapter exceptions ⇒ `interrupted` (resumable — N7); every save bumps a revision.
  */
-import { PROTECTED_WRITE_GLOBS, TEST_PATH_GLOBS, matchGlob } from '@taskquoin/rules';
+import { gateSignals } from './gate-signals.ts';
+import { PROTECTED_WRITE_GLOBS, TEST_HARNESS_GLOBS, TEST_PATH_GLOBS, matchGlob } from '@taskquoin/rules';
 import type { GateResult } from '../use-cases/prepare-run.ts';
 import type { AgentSpec, RunResult, RuntimeExecutor } from '../ports/runtime-executor.ts';
 import type { MemoryPort, MemoryRecall } from '../ports/memory.ts';
@@ -318,6 +319,10 @@ export async function advance(input: RunState, d: WorkflowDeps): Promise<RunStat
           // Clean room (ADR-0014): the red tree is materialized apart; the working directory is never touched.
           const green = s.verifiedTree!;
           const red = await d.git.redTree(green);
+          if (red === green && (await d.git.changes(green)).some(c => TEST_HARNESS_GLOBS.some(g => matchGlob(g, c.path)))) {
+            stop('needs-human', 'only tests and test configuration changed: Taskquoin cannot prove the tests still test anything — review this change by hand');
+            break;
+          }
           if (red === green) { // only files classified as tests changed: nothing to demonstrate — said to reviewer + human
             const arts = art(`red-${s.attempts}`, 'TASKQUOIN RED PROOF — not applicable: only test files changed (no production change to demonstrate).');
             d.event({ type: 'red.result', runId: s.runId, attempt: s.attempts, redFailed: null, tree: red });
@@ -348,6 +353,8 @@ export async function advance(input: RunState, d: WorkflowDeps): Promise<RunStat
           if (touched.length) { stop('needs-human', `protected configuration changed: ${touched.join(', ')} — Taskquoin never commits such changes`); break; }
           const diff = await d.git.diff(tree);
           s = { ...s, artifacts: art(`diff-${s.attempts}`, diff) };
+          const signals = gateSignals(diff);
+          if (signals) s = { ...s, artifacts: art(`signals-${s.attempts}`, signals) };
           if (diff.length > MAX_REVIEW_DIFF) { stop('needs-human', `diff too large to review completely (${diff.length} chars > ${MAX_REVIEW_DIFF}) — split the task`); break; }
           // Judges never receive secrets or binaries (multi-LLM A3); text-only judges also get the changed files.
           const jdiff = await d.git.judgeDiff(tree);
@@ -362,7 +369,7 @@ export async function advance(input: RunState, d: WorkflowDeps): Promise<RunStat
           const tasks: Record<string, string> = {}; let tooBig: string | undefined;
           for (const id of ids.filter(x => !answered[x])) {
             const textOnly = !!d.agents[id].textOnly; const budget = d.judgeBudgetChars?.(id);
-            const build = (files?: { path: string; text: string }[]) => reviewTask(s.request, text('plan'), jdiff, text(`verify-${s.attempts}`), text(`red-${s.attempts}`), testsOnly, text(`ignored-${s.attempts}`), { textOnly, newProductionFiles, ...(files ? { files } : {}) }, s.proseLanguage);
+            const build = (files?: { path: string; text: string }[]) => reviewTask(s.request, text('plan'), jdiff, text(`verify-${s.attempts}`), [text(`red-${s.attempts}`), text(`signals-${s.attempts}`)].filter(Boolean).join('\n\n'), testsOnly, text(`ignored-${s.attempts}`), { textOnly, newProductionFiles, ...(files ? { files } : {}) }, s.proseLanguage);
             const bare = build();
             if (budget !== undefined && bare.length > budget) { tooBig = `trop gros pour le relecteur ${id} (${bare.length} caractères > maxInputChars ${budget}) — découpez la tâche ; rien n'a été envoyé`; break; }
             if (!textOnly) { tasks[id] = bare; continue; }

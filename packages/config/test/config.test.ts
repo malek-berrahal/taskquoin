@@ -162,6 +162,35 @@ test('renderConfig with detected AIs: suggestions are commented out; once uncomm
   assert.equal(renderConfig(defaultConfig('node'), { env: ['UNRELATED_TOKEN'], ollamaModels: [] }), renderConfig(defaultConfig('node')), 'unknown variables are ignored');
 });
 
+test('renderConfig proposes the bundled ponytail and unslop skills to the implementer, commented out: nothing changes until uncommented', () => {
+  const text = renderConfig(defaultConfig('node'));
+  assert.match(text, /^ {6}# - ponytail$/m); assert.match(text, /^ {6}# - unslop$/m);
+  assert.deepEqual(parseConfig(text), defaultConfig('node'), 'not active by default');
+  assert.deepEqual(parseConfig(uncomment(text)).agents.implementer.skills, ['tdd', 'ponytail', 'unslop']);
+  const already = defaultConfig('node'); already.agents.implementer.skills = ['tdd', 'ponytail'];
+  assert.doesNotMatch(renderConfig(already), /# - ponytail/, 'not proposed twice');
+  assert.deepEqual(parseConfig(uncomment(renderConfig(already))).agents.implementer.skills, ['tdd', 'ponytail', 'unslop']);
+  const none = defaultConfig('node'); delete none.agents.implementer.skills;
+  assert.deepEqual(parseConfig(renderConfig(none)), none);
+});
+
+test("renderConfig proposes two Goldfish plan reviewers (Google's EGM), commented out, read-only, on the challenger's runtime", () => {
+  const text = renderConfig(defaultConfig('node'));
+  assert.deepEqual(parseConfig(text), defaultConfig('node'), 'not active by default');
+  const c = parseConfig(uncomment(text));
+  for (const [id, skill] of [['goldfish-design', 'egm-design'], ['goldfish-readiness', 'egm-implementation-readiness']]) {
+    assert.equal(c.agents[id].runtime, 'codex', id); assert.deepEqual(c.agents[id].capabilities, { 'fs.read': ['**'] }, id);
+    assert.deepEqual(c.agents[id].skills, [skill], id); assert.match(c.agents[id].prompt, /Mode: REVIEW/, id);
+  }
+  assert.match(text, /workflow\.challengers/, 'the note says where to list them');
+  const wf = parseConfig(uncomment(text) + 'workflow:\n  challengers: [challenger, goldfish-design, goldfish-readiness]\n  reviewers: [challenger]\n');
+  assert.deepEqual(workflowOf(wf).challengers, ['challenger', 'goldfish-design', 'goldfish-readiness']);
+  const oc = parseConfig(uncomment(renderConfig(defaultConfig('node', { claude: false, codex: false, opencode: true }))));
+  assert.equal(oc.agents['goldfish-design'].runtime, 'opencode'); assert.equal(oc.agents['goldfish-design'].model, oc.agents.challenger.model);
+  const mine = defaultConfig('node'); mine.agents['goldfish-design'] = { ...mine.agents.challenger };
+  assert.doesNotMatch(renderConfig(mine), /# goldfish-/, 'never proposed over an agent of the same id');
+});
+
 // ── OpenCode (project B, step 1) ───────────────────────────────────────────────────────────────────────────────────
 const withImplementer = (impl: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
   const c = defaultConfig('node') as unknown as Record<string, unknown> & { agents: Record<string, unknown> };
