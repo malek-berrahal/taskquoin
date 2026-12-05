@@ -93,7 +93,26 @@ not; without it no run can be verified. Install the packages as described in [In
 The brand (the tagline `✦ YOUR AI DEV SQUAD ✦`, the role names, `READY` and `NOT READY`) stays in English in every
 language; the notes that follow are translated. Use `/doctor` for the full detail behind any status.
 
+## The squad at work
+
+While a run moves (`/run`, `/approve`, `/resume`), the console draws the squad below the run's lines and redraws it in
+place: **Archi** the planner (hard hat), **Bino** the implementer (glasses) and **Pipo** the critic (pipe), each with
+what it is doing now and for how long. While Bino writes code, its card shows the file it last changed and the lines
+added and removed so far, read from your working tree (never written); after the implementation, the clean room says
+when your tests run and whether they are green.
+
+![Archi, Bino and Pipo, the squad's mascots](../assets/mascots.png)
+
+The moods come from the run's own events only (an agent started, finished, failed; the tests' result); the faces and
+the animation are decoration. In a terminal with 256 or 24-bit colours the mascots are pixel art (two pixels per
+character cell); with fewer colours, ASCII or `TASKQUOIN_PLAIN=1` they are text faces (`[O-O] tac tac`); with
+`TERM=dumb` or in a pipe nothing is drawn and the console keeps its plain lines.
+
 ## The commands
+
+You can also type a line as you would outside the console: `taskquoin show <run> plan` runs `/show plan` on that run
+(the same for `approve`, `status`, `resume`...), and read-only commands work without their slash (`show plan`,
+`status`, `doctor`). The console says which command it ran (`→ /show plan`). `/run` always needs its slash.
 
 Plain text never starts anything. Only lines beginning with `/` do anything; anything else answers `Nothing starts
 without a command: type /run <request> to start a run, or /help.` This is deliberate: a stray sentence must never

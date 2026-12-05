@@ -19,6 +19,7 @@ import { ensureTrustedDir, listRuns, loadRiskAcceptances, loadRunState, openRepo
 import { codexSandboxFor } from '@taskquoin/runtime-codex';
 import { ClaudeMemMemory } from '@taskquoin/memory-claude-mem';
 import { GitWorkspace } from '@taskquoin/git';
+import { liveSquad } from './squad-live.ts';
 import { cmdApprove, cmdResume, resolveRun, cmdRun, requestFrom, cmdShow, cmdStatus, configDigest, type CliContext } from './workflow-cli.ts';
 import { jsonOut, n as nz, nLog } from './tui/neutral.ts';
 import { animateLogo, completeCommand, consoleSurface, drawSlashMenu, lineReader, runConsole, slashMenu, squadOf, withTerminalReleased, type ConsoleCommands, type ConsoleIO, type SquadMember } from './console.ts';
@@ -433,7 +434,10 @@ async function cmdConsole(offline: boolean): Promise<number> {
     return completeCommand(line, { runs: cmdsRef?.runs() ?? [], artifacts: r ? cmdsRef?.artifacts?.(r) ?? [] : [], ...(p ? { pendingGate: p.gate } : {}) });
   };
   // A run in the console reports its progress as it goes: one line per event, before the gate report.
-  c.onEvent = (e) => { const line = timelineLine(e, c.caps!); if (line !== undefined) out(line); };
+  // The squad at work (mascots, live diff, clean room) below the run's lines while an agent may run (TERM=dumb: none).
+  const team = liveSquad({ ids: [...new Set(['planner', 'implementer', ...workflowOf(c.cfg).challengers, ...workflowOf(c.cfg).reviewers])].filter(id => c.cfg.agents[id]),
+    caps: c.caps!, root: c.root, out: process.stdout as never, err: process.stderr as never });
+  c.onEvent = (e) => { team.event(e as Record<string, unknown>); const line = timelineLine(e, c.caps!); if (line !== undefined) out(line); };
   // The menu and the colours of the error lines follow the caps (AC-2): nothing drawn with TERM=dumb, in a pipe or plain mode.
   const surface = consoleSurface(c.caps!, !!process.stderr.isTTY);
   // readline's own line editing moves the cursor (CSI G/J): only where the caps allow cursor control (AC-2, PTY test).
@@ -471,9 +475,9 @@ async function cmdConsole(offline: boolean): Promise<number> {
     return f();
   };
   const cmds: ConsoleCommands = {
-    run: async (r) => { let runId: string | undefined; const code = await guard(() => cmdRun(c, git, r, (id) => { runId = id; })); return { code, ...(runId ? { runId } : {}) }; },
+    run: async (r) => { let runId: string | undefined; const code = await team.during(() => guard(() => cmdRun(c, git, r, (id) => { runId = id; }))); return { code, ...(runId ? { runId } : {}) }; },
     status: (r) => guard(() => cmdStatus(c, r)), show: (r, a) => guard(() => cmdShow(c, r, a)),
-    approve: (r, g, e, as) => guard(() => cmdApprove(c, git, r, g, e, as)), resume: (r) => guard(() => cmdResume(c, git, r)),
+    approve: (r, g, e, as) => team.during(() => guard(() => cmdApprove(c, git, r, g, e, as))), resume: (r) => team.during(() => guard(() => cmdResume(c, git, r))),
     dashboard: (r) => guard(() => withTerminalReleased({ rl, stdin: process.stdin, signals: process }, () => runInherit(process.execPath, [SELF, 'dashboard', ...(r ? [r] : [])], c.root))),
     doctor: () => guard(() => cmdDoctor()), skills: () => guard(() => cmdSkills(c.store, 'list', undefined, {}, out, err)),
     agents: () => guard(() => {

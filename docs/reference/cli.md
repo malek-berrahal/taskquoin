@@ -55,6 +55,18 @@ what it created. If it finds AI provider keys in your environment (`DEEPSEEK_API
 local Ollama, it adds them to the file as **comments**: uncommenting them is your consent to send the project's code
 there.
 
+Then it onboards the repository so that a run can start at once:
+
+- editor and OS folders (`.idea/`, `*.iml`, `.vscode/`, `.history/`, `.cursor/`, `.zed/`, `.fleet/`, Eclipse and NetBeans
+  files, `*.swp`, `*~`, `.DS_Store`, `Thumbs.db`...) are added to `.git/info/exclude`: local to your clone, the
+  project's `.gitignore` is untouched, so they never make the tree "not clean";
+- in a terminal it asks to commit `taskquoin.yaml` (`[Y/n]`, only that file) and, when the Codex reviewer is refused on
+  its unmeasured `connector.write`, to accept that risk for 90 days in your `git config user.name`;
+- `taskquoin init --yes` (`-y`) does both without a question, for scripts and IDE tasks; without a terminal and without
+  `--yes` it prints the exact commands instead.
+
+On an existing `taskquoin.yaml` it keeps the file (exit 1, never overwritten) and still runs the onboarding.
+
 ![taskquoin init creates taskquoin.yaml and the control store](../assets/screens/en/init.svg)
 
 | Exit | When |
@@ -295,6 +307,7 @@ approval center are in the [Dashboard guide](../guides/dashboard.md); from the c
 
 ```console
 $ taskquoin show <run> [<artifact>]
+$ taskquoin show <artifact>          # the newest run waiting for an approval, else the newest run
 ```
 
 - `show <run>` lists the artifacts of the run with their size in bytes.
@@ -317,7 +330,12 @@ shown as `?`.
 
 ```console
 $ taskquoin approve <run> <plan|commit> --expect <hash> --as <name>
+$ taskquoin approve                  # in a terminal: the waiting run and gate, retype its 12 characters
 ```
+
+In a terminal every part can be left out: the run is the newest one waiting for an approval, the gate the one it
+waits for, `--as` your `git config user.name`, and instead of `--expect` the hash is shown and you retype its 12
+characters (an empty line cancels). Without a terminal `--expect` stays required.
 
 Approves one gate. `--expect` is the hash you inspected (at least 12 hex characters) as printed by `status`: the sha256
 of the plan for `plan`, the git tree id for `commit`. If it does not match what is pending, nothing is approved. After
