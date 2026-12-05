@@ -295,6 +295,7 @@
   "dashboard.frame.key.approvals": "goedkeuringen",
   "dashboard.frame.key.help": "help",
   "dashboard.frame.key.quit": "stop",
+  "dashboard.frame.key.squad": "team",
   "dashboard.frame.noRuns": "nog geen runs: start er een met taskquoin run",
   "dashboard.frame.waitingSince": "{gate} wacht sinds {time}",
   "dashboard.frame.approveHint": "/approve {gate} of taskquoin approve",

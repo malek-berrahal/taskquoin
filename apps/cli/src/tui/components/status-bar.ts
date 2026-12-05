@@ -10,7 +10,7 @@ import { displayWidth } from '../../i18n/width.ts';
 import type { Caps } from '../caps.ts';
 import { n } from '../neutral.ts';
 import { cut } from '../text.ts';
-import { bold, ellipsis, glyph, paint, stateToken, type StateName, type Token } from '../tokens.ts';
+import { bold, BRAND_NAME, brandDots, ellipsis, glyph, paint, stateToken, type StateName, type Token } from '../tokens.ts';
 
 export type Liveness = 'live' | 'none' | 'unknown';
 export type RunStatusView = WorkflowStatus | 'unreadable';
@@ -45,20 +45,24 @@ export interface TopBar {
   ready: number; total: number; acceptedRisks: number;
 }
 
-type Seg = [text: string, token?: Token];
+/** `brand`: the text is already painted (the brand mark's dots, or its bold name); its width is its visible width. */
+type Seg = [text: string, token?: Token | 'brand'];
 const widthOf = (segs: Seg[]): number => segs.reduce((a, [s]) => a + displayWidth(s), 0);
-const paintSegs = (segs: Seg[], caps: Caps): string => segs.map(([s, tok]) => (tok ? paint(tok, s, caps) : s)).join('');
+const paintSegs = (segs: Seg[], caps: Caps): string => segs.map(([s, tok]) => (tok && tok !== 'brand' ? paint(tok, s, caps) : s)).join('');
 
 export function renderTopBar(m: TopBar, caps: Caps): string {
   const ascii = caps.charset !== 'utf8';
-  const logo = ascii ? '#' : '▙', bar = ascii ? '|' : '│', dot = ascii ? '-' : '·';
+  const bar = ascii ? '|' : '│', dot = ascii ? '-' : '·';
+  // the brand mark: the three dots stay to the end; without colour there are none and the name is the mark
+  const dots = brandDots(caps), logo: Seg = dots === '' ? [BRAND_NAME] : [dots, 'brand'];
+  const named: Seg[] = dots === '' ? [] : [[' '], [bold(BRAND_NAME, caps), 'brand']];
   const state = m.run ? runState(m.run.status, m.run.liveness) : undefined;
   const stateSeg = (): Seg => [`${glyph(state!, caps)} ${statusWord(m.run!.status, m.run!.liveness)}`, stateToken(state!)];
   const runSegs = (): Seg[] => (m.run ? [[t('dashboard.top.run', { short: n(m.run.short) }) + ' '], stateSeg()] : [[t('dashboard.top.noRun'), 'muted']]);
   const flags = { version: true, branch: true, risks: true, ready: true, repo: true, name: true };
   const build = (k: typeof flags): Seg[] => {
     const parts: Seg[][] = [];
-    parts.push([[logo, 'mint'], ...(k.name ? [[` taskquoin${k.version && m.version ? ' ' + n(m.version) : ''}`, 'muted'] as Seg] : [])]);
+    parts.push([logo, ...(k.name ? [...named, ...(k.version && m.version ? [[' ' + n(m.version), 'muted'] as Seg] : [])] : [])]);
     if (k.repo) parts.push([[n(m.repo)], ...(k.branch && m.branch ? [[' ' + n(m.branch), 'muted'] as Seg] : [])]);
     parts.push(runSegs());
     if (k.ready) {
@@ -77,7 +81,8 @@ export function renderTopBar(m: TopBar, caps: Caps): string {
     k[order[i]] = false;
   }
   // Only the logo and the run remain. If that is still too wide, the run id is cut first; the glyph and word stay.
-  const lead: Seg[] = [[' '], [logo, 'mint'], [' ']];
+  let lead: Seg[] = [[' '], logo, [' ']];
+  if (dots === '' && m.run && widthOf(lead) + displayWidth(t('dashboard.top.run', { short: n(m.run.short) })) + 1 + displayWidth(`${glyph(state!, caps)} ${statusWord(m.run.status, m.run.liveness)}`) > caps.columns) lead = [[' ']];
   const room = caps.columns - widthOf(lead);
   if (!m.run) return paintSegs([...lead, [cut(t('dashboard.top.noRun'), Math.max(0, room), ellipsis(caps)), 'muted']], caps);
   const st = stateSeg();

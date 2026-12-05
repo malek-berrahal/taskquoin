@@ -89,6 +89,23 @@ export function lineBg(kind: 'add' | 'del', text: string, caps: Caps): string {
   return `${ESC}[48;5;${idx}m${text}${ESC}[49m`;
 }
 
+/**
+ * The small brand mark, the same wherever one line names Taskquoin (the Dashboard's top bar, the office's header, the
+ * console's one-line brand, the viewer): three dots in the mascots' colours — Archi orange, Bino mint, Pipo violet —
+ * then `Taskquoin` in bold. `brandDots` is the dots alone (`ooo` without UTF-8); without colour three dots identify
+ * nothing, so there are none and the mark is the name alone.
+ */
+export function brandDots(caps: Caps): string {
+  if (caps.colorDepth === 0) return '';
+  const dot = caps.charset === 'utf8' ? '●' : 'o';
+  return paint('orange', dot, caps) + paint('mint', dot, caps) + paint('violet', dot, caps);
+}
+export const BRAND_NAME = 'Taskquoin';
+export function brandMark(caps: Caps): string {
+  const dots = brandDots(caps);
+  return dots === '' ? BRAND_NAME : `${dots} ${bold(BRAND_NAME, caps)}`;
+}
+
 const MARKS = {
   ellipsis: ['…', '...'], warn: ['⚠', '!'], cursor: ['▸', '>'], arrow: ['→', '->'], caret: ['█', '#'], sep: ['·', '-'],
 } as const;

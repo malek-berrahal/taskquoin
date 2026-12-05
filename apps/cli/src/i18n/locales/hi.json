@@ -295,6 +295,7 @@
   "dashboard.frame.key.approvals": "अनुमोदन",
   "dashboard.frame.key.help": "मदद",
   "dashboard.frame.key.quit": "बाहर",
+  "dashboard.frame.key.squad": "टीम",
   "dashboard.frame.noRuns": "अभी कोई रन नहीं: taskquoin run से शुरू करें",
   "dashboard.frame.waitingSince": "{gate} {time} से प्रतीक्षा में",
   "dashboard.frame.approveHint": "/approve {gate} या taskquoin approve",

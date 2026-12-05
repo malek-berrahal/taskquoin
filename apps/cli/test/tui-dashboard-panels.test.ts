@@ -113,7 +113,12 @@ test('the top bar at 40 columns keeps the waiting glyph and word, and gives thin
   const c = (columns: number) => mkCaps({ colorDepth: 0, columns });
   assert.match(renderTopBar(topBar({ repo: 'a-rather-long-repository-name' }), c(40)), /◆ waiting for you/);
   const full = renderTopBar(topBar(), c(200));
-  assert.match(full, /taskquoin 2026\.11\.1 │ shop-api main │ run ab12cd ◆ waiting for you │ agents 3\/4 ready · 1 accepted risk$/);
+  assert.match(full, /^ Taskquoin 2026\.11\.1 │ shop-api main │ run ab12cd ◆ waiting for you │ agents 3\/4 ready · 1 accepted risk$/);
+  // the brand mark: three dots in the mascots' colours and the name in bold; `ooo` in ASCII; the name alone without colour
+  const marked = renderTopBar(topBar(), mkCaps({ columns: 200 }));
+  assert.ok(marked.startsWith(' \x1b[38;2;255;158;100m●\x1b[39m\x1b[38;2;94;242;194m●\x1b[39m\x1b[38;2;187;154;247m●\x1b[39m \x1b[1mTaskquoin\x1b[22m'), JSON.stringify(marked.slice(0, 90)));
+  assert.match(renderTopBar(topBar(), mkCaps({ columns: 200, charset: 'ascii' })).replace(/\x1b\[[0-9;]*m/g, ''), /^ ooo Taskquoin 2026\.11\.1 \| /);
+  assert.match(renderTopBar(topBar(), mkCaps({ columns: 200, charset: 'ascii', colorDepth: 0 })), /^ Taskquoin 2026\.11\.1 \| /);
   // Narrowing one column at a time: version, then branch, then risks, then ready go, and each stays gone.
   const gone = (s: string): string[] => [!s.includes('2026.11.1') && 'version', !s.includes('main') && 'branch', !s.includes('accepted risk') && 'risks', !/agents 3/.test(s) && 'ready'].filter(Boolean) as string[];
   let last = 0; const seen: string[] = [];

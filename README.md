@@ -150,7 +150,11 @@ The full walk-through, every step with its screen, is the [tutorial](docs/gettin
 
 `taskquoin` alone opens an interactive console: the quoin logo, the repository context, the squad with each agent's real verdict, a
 timeline of the run in your local time, `/` commands with Tab completion, and `/approve`, which shows what is bound and asks you to retype the hash. Nothing starts without a `/`
-command. See [The console](docs/getting-started/console.md).
+command. While a run moves, the squad works under your eyes — Archi plans, Bino codes (the file he is changing and
+its +/− appear live), Pipo criticises — and the clean room shows your tests' result. See
+[The console](docs/getting-started/console.md).
+
+![Archi, Bino and Pipo, the squad's mascots](docs/assets/mascots.png)
 
 ## Dashboard
 

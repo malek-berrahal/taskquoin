@@ -296,6 +296,7 @@
   "dashboard.frame.key.approvals": "موافقات",
   "dashboard.frame.key.help": "مساعدة",
   "dashboard.frame.key.quit": "خروج",
+  "dashboard.frame.key.squad": "الفريق",
   "dashboard.frame.noRuns": "لا توجد تشغيلات بعد: ابدأ واحدًا بالأمر taskquoin run",
   "dashboard.frame.waitingSince": "{gate} بانتظار الموافقة منذ {time}",
   "dashboard.frame.approveHint": "/approve {gate} أو taskquoin approve",

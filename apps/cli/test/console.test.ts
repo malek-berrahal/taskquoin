@@ -168,7 +168,7 @@ test('banner: the V2 home — the quoin mark, no TASK art and no slogan, the squ
       { role: 'Tester', who: 'verify · bubblewrap', state: 'blocked' as const, note: 'bubblewrap absent' },
     ];
     const plain = renderBanner(homeOf(squad), { ...CAPS, colorDepth: 0 });
-    assert.match(plain, /▙ taskquoin 2026\.11\.1 · shop-api \(main\)/);
+    assert.match(plain, /^Taskquoin 2026\.11\.1 · shop-api \(main\)/m);
     assert.doesNotMatch(plain, /████████╗|Q U O I N|Let's build something awesome/);
     assert.match(plain, /^● Architect\s+READY$/m);
     assert.match(plain, /^◐ Reviewer\s+READY\s+risque accepté$/m);

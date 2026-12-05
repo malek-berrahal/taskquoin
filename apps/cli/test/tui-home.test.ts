@@ -57,11 +57,12 @@ test('logo: stones mint, cyan, violet, orange; the wordmark runs mint to violet;
   assert.ok(rows[3].includes(fg('#9AA5CE', 'governed · human in the loop · verifiable')));
 });
 
-test('logo: one brand line without colour, in Minimal, in ASCII and in plain mode; `▙` is mint only with colour', () => {
-  assert.deepEqual(renderLogo(caps({ colorDepth: 0 }), '2026.11.1'), ['▙ taskquoin 2026.11.1']);
-  assert.deepEqual(renderLogo(caps({ columns: 69 }), '2026.11.1').map(strip), ['▙ taskquoin 2026.11.1']);
-  assert.ok(renderLogo(caps({ columns: 69 }), '2026.11.1')[0].startsWith(`${ESC}[38;2;94;242;194m▙`));
-  assert.deepEqual(renderLogo(caps({ charset: 'ascii' }), '2026.11.1').map(strip), ['# taskquoin 2026.11.1']);
+test('logo: one brand line without colour, in Minimal, in ASCII and in plain mode; the three dots (orange, mint, violet) only with colour', () => {
+  assert.deepEqual(renderLogo(caps({ colorDepth: 0 }), '2026.11.1'), ['Taskquoin 2026.11.1'], 'no colour: the name alone, no escape');
+  assert.deepEqual(renderLogo(caps({ columns: 69 }), '2026.11.1').map(strip), ['●●● Taskquoin 2026.11.1']);
+  assert.ok(renderLogo(caps({ columns: 69 }), '2026.11.1')[0].startsWith(`${ESC}[38;2;255;158;100m●${ESC}[39m${ESC}[38;2;94;242;194m●${ESC}[39m${ESC}[38;2;187;154;247m●${ESC}[39m ${ESC}[1mTaskquoin${ESC}[22m`));
+  assert.deepEqual(renderLogo(caps({ charset: 'ascii' }), '2026.11.1').map(strip), ['ooo Taskquoin 2026.11.1']);
+  assert.deepEqual(renderLogo(caps({ charset: 'ascii', colorDepth: 0 }), '2026.11.1'), ['Taskquoin 2026.11.1']);
   assert.equal(renderLogo(caps({ plain: true }), '2026.11.1').length, 1);
 });
 
@@ -132,7 +133,7 @@ test('Minimal: one brand line, one summary line, one line per agent, the hint; w
   setLanguage('en');
   for (const c of [caps({ colorDepth: 0 }), caps({ columns: 56 })]) {
     const lines = renderHome(model(), c).map(strip);
-    assert.equal(lines[0], '▙ taskquoin 2026.11.1 · shop-api (main)');
+    assert.equal(lines[0], `${c.colorDepth === 0 ? '' : '●●● '}Taskquoin 2026.11.1 · shop-api (main)`, 'the brand mark: three dots with colour, the name alone without');
     assert.equal(lines[1], 'agents 1/3 ready · verify ready · 1 accepted risk');
     assert.deepEqual(lines.slice(2, 6), ['○ Architect NOT READY not measured', '○ Developer NOT READY not measured', '◐ Reviewer  READY     accepted risk', '● Tester    READY']);
     assert.equal(lines[6], '/doctor: details · /help: commands');

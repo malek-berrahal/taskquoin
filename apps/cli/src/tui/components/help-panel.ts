@@ -18,6 +18,7 @@ export const KEY_TABLE: readonly { keys: string; label: () => string }[] = [
   { keys: 'd', label: () => t('dashboard.frame.key.diff') },
   { keys: 'v', label: () => t('dashboard.frame.key.verify') },
   { keys: 'p', label: () => t('dashboard.frame.key.approvals') },
+  { keys: 's', label: () => t('dashboard.frame.key.squad') },
   { keys: '?', label: () => t('dashboard.frame.key.help') },
   { keys: 'q', label: () => t('dashboard.frame.key.quit') },
   { keys: 'Tab', label: () => t('dashboard.help.next') },

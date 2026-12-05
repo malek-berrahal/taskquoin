@@ -72,7 +72,7 @@ test('a resize redraws everything: too small, then back, and a bigger window, wi
   await p.waitFor(/Pipeline/, { from: mark });
   await new Promise((r) => setTimeout(r, 300));
   const rows = replay(p.out, 36).map((l) => noSgr(l));
-  assert.match(rows[0]!, /taskquoin/);
+  assert.match(rows[0]!, /Taskquoin/);
   assert.ok(!rows.some((l) => /[Tt]oo small|too narrow|enlarge|larger/i.test(l)), 'the too-small message is gone from every row');
   // the same screen as a dashboard that started at that size: the resize left nothing of the other sizes behind
   const fresh = await open({}, { cols: 120, rows: 36 });

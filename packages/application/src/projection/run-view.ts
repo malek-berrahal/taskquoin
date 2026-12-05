@@ -63,6 +63,9 @@ const STEPS: readonly { id: StepId; nodes: readonly NodeId[]; pass?: string; art
   { id: 'commit', nodes: ['commit', 'record', 'done'] },
 ];
 const STEP_OF = new Map<string, number>(STEPS.flatMap((s, i) => s.nodes.map(n => [n, i] as const)));
+/** The logical steps in pipeline order, and the step a node of the state machine belongs to (undefined: not a node). */
+export const STEP_IDS: readonly StepId[] = STEPS.map(s => s.id);
+export const stepOfNode = (node: string): number | undefined => STEP_OF.get(node);
 const ACTIVE: Record<WorkflowStatus, StepState> = { running: 'running', 'waiting-approval': 'waiting', completed: 'done', failed: 'failed', 'needs-human': 'failed', interrupted: 'failed' };
 /** Events written with a history entry: `step()` → node.transition, `stop()` → run.<status> (never run.completed). */
 const STOP_EVENTS = new Set(['run.failed', 'run.waiting-approval', 'run.needs-human', 'run.interrupted']);

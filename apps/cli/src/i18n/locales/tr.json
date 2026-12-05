@@ -295,6 +295,7 @@
   "dashboard.frame.key.approvals": "onaylar",
   "dashboard.frame.key.help": "yardım",
   "dashboard.frame.key.quit": "çık",
+  "dashboard.frame.key.squad": "ekip",
   "dashboard.frame.noRuns": "henüz run yok: taskquoin run ile başlatın",
   "dashboard.frame.waitingSince": "{gate} {time} beri bekliyor",
   "dashboard.frame.approveHint": "/approve {gate} veya taskquoin approve",

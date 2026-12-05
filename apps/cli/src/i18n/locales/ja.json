@@ -291,6 +291,7 @@
   "dashboard.frame.key.approvals": "承認",
   "dashboard.frame.key.help": "ヘルプ",
   "dashboard.frame.key.quit": "終了",
+  "dashboard.frame.key.squad": "スクワッド",
   "dashboard.frame.noRuns": "実行はまだありません：taskquoin run で開始",
   "dashboard.frame.waitingSince": "{gate} は {time} から待機中",
   "dashboard.frame.approveHint": "/approve {gate} または taskquoin approve",

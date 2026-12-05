@@ -224,7 +224,7 @@ test('a running run whose process is not alive is never the running glyph, never
 test('the footer: keys, `read-only · last change`, and a red `✖ read failed` when the store could not be read', () => {
   const m = model('running');
   const ok = renderDashboard(m, ui(), mkCaps({ columns: 120, rows: 40, colorDepth: 0 }), NOW);
-  assert.match(ok.at(-1)!, /^ r runs {2}a agents {2}d diff {2}l log {2}v verify {2}p approvals {2}\? help {2}q quit {2,}read-only · last change 10:15:50$/);
+  assert.match(ok.at(-1)!, /^ r runs {2}a agents {2}d diff {2}l log {2}v verify {2}p approvals {2}s squad {2}\? help {2}q quit {2,}read-only · last change 10:15:50$/);
   const bad = renderDashboard({ ...m, readError: 'x' }, ui(), mkCaps({ columns: 120, rows: 40 }), NOW);
   assert.match(visible(bad.at(-1)!), /✖ read failed 10:15:50$/);
   assert.ok(bad.at(-1)!.includes('\x1b[38;2;247;118;142m✖ read failed'), 'red');
@@ -240,7 +240,7 @@ test('help: fits 40 × 12, names every key of the table, says no key approves, r
   assert.match(words, /no key approves on its own/);
   assert.match(words, /hash typed/);
   assert.match(words, /\/approve/);
-  assert.ok(lines[0]!.includes('taskquoin') || lines[0]!.includes('▙'), 'the top bar stays');
+  assert.ok(lines[0]!.includes('Taskquoin'), 'the top bar stays');
   assert.match(lines.at(-1)!, / r runs| r a d l v p/, 'the footer stays');
   assert.ok(!flat.includes('Pipeline'), 'the panels are replaced');
   for (const w of [40, 80, 120]) assert.ok(renderHelp('main', w, mkCaps()).every((l) => displayWidth(visible(l)) <= w));

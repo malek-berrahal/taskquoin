@@ -93,7 +93,44 @@ not; without it no run can be verified. Install the packages as described in [In
 The brand (the tagline `✦ YOUR AI DEV SQUAD ✦`, the role names, `READY` and `NOT READY`) stays in English in every
 language; the notes that follow are translated. Use `/doctor` for the full detail behind any status.
 
+## The squad at work
+
+While a run moves (`/run`, `/approve`, `/resume`), the console draws the squad below the run's lines and redraws it in
+place: **Archi** the planner (hard hat), **Bino** the implementer (glasses) and **Pipo** the critic (pipe), each with
+what it is doing now and for how long. While Bino writes code, its card shows the file it last changed and the lines
+added and removed so far, read from your working tree (never written); after the implementation, the clean room says
+when your tests run and whether they are green.
+
+![Archi, Bino and Pipo, the squad's mascots](../assets/mascots.png)
+
+In a terminal with room (100 columns and 35 rows, 256 or 24-bit colours) the block is **the squad's office**, from top
+to bottom:
+
+- the header (Taskquoin, the version) and the command the console is running;
+- the run's boxes: its short id, its branch, the time since it started, and its state (`◉ running`, `◆ waiting for you`…);
+- the three mascots, small, each at a one-row desk (Bino types and Pipo's pipe smokes while they work);
+- one card per mascot: the model (the one the agent reported, else the configured model or runtime), its state, its
+  time, and a last row — Archi's output (`plan`), the file Bino is writing with `+added −removed`, and what Pipo reads
+  (the `plan`, then the diff's `+added −removed`);
+- the step of the state machine: `Step 4/9 · Implementation` and one mark per step (`✔` done, `◉` now, `·` to come);
+- the last events, the agent's name in its colour.
+
+There is no percentage and no progress bar: a run has no measured fraction, so the office shows the real step instead.
+Every word and number comes from the run's events, its state, your configuration or your working tree; the faces, the
+desks and the animation are decoration. The Dashboard shows the same office with `s`
+([Dashboard](../guides/dashboard.md#the-squads-office)).
+
+It degrades by room and capability: in a smaller terminal the small mascots with one line each (two pixels per
+character cell); with fewer than 256
+colours, ASCII or `TASKQUOIN_PLAIN=1` text faces (`[O-O] tac tac`); with `TERM=dumb` or in a pipe nothing is drawn and
+the console keeps its plain lines. `TASKQUOIN_NO_ANIMATION=1` keeps every frame still, and `NO_COLOR` removes the
+colours (and with them the pixel art).
+
 ## The commands
+
+You can also type a line as you would outside the console: `taskquoin show <run> plan` runs `/show plan` on that run
+(the same for `approve`, `status`, `resume`...), and read-only commands work without their slash (`show plan`,
+`status`, `doctor`). The console says which command it ran (`→ /show plan`). `/run` always needs its slash.
 
 Plain text never starts anything. Only lines beginning with `/` do anything; anything else answers `Nothing starts
 without a command: type /run <request> to start a run, or /help.` This is deliberate: a stray sentence must never

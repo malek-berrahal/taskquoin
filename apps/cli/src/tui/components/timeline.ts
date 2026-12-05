@@ -19,6 +19,9 @@ const LABEL: Record<StepId, () => string> = {
   review: () => t('timeline.step.review'), 'commit-approval': () => t('timeline.step.commitApproval'), commit: () => t('timeline.step.commit'),
 };
 
+/** A step's name in the user's language. */
+export const stepLabel = (id: StepId): string => LABEL[id]();
+
 const valid = (iso: string | undefined): number | undefined => { const ms = iso ? Date.parse(iso) : NaN; return Number.isFinite(ms) ? ms : undefined; };
 /** An already neutral string cut to `max` columns, no ellipsis (the callers have already made room for what follows). */
 const cut = (s: string, max: number): string => textCut(s, max, '');

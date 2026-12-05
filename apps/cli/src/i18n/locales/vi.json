@@ -291,6 +291,7 @@
   "dashboard.frame.key.approvals": "phê duyệt",
   "dashboard.frame.key.help": "trợ giúp",
   "dashboard.frame.key.quit": "thoát",
+  "dashboard.frame.key.squad": "đội",
   "dashboard.frame.noRuns": "chưa có run: hãy bắt đầu bằng taskquoin run",
   "dashboard.frame.waitingSince": "{gate} chờ từ {time}",
   "dashboard.frame.approveHint": "/approve {gate} hoặc taskquoin approve",

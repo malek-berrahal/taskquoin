@@ -295,6 +295,7 @@
   "dashboard.frame.key.approvals": "تأییدها",
   "dashboard.frame.key.help": "راهنما",
   "dashboard.frame.key.quit": "خروج",
+  "dashboard.frame.key.squad": "تیم",
   "dashboard.frame.noRuns": "هنوز اجرایی نیست: با taskquoin run یکی آغاز کنید",
   "dashboard.frame.waitingSince": "{gate} از {time} منتظر است",
   "dashboard.frame.approveHint": "/approve {gate} یا taskquoin approve",
