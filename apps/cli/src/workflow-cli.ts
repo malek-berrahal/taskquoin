@@ -363,11 +363,13 @@ function report(c: CliContext, s: RunState) {
     const att = s.attempts;
     const ignored = (s.artifacts[`ignored-${att}`] ? t('workflow.report.ignoredNote', { n: att }) : '') + (s.artifacts[`signals-${att}`] ? `, signals-${att}` : ''); // i18n-ok: artifact id
     const what = gate === 'plan' ? t('workflow.report.planArtifacts') : t('workflow.report.diffArtifacts', { n: att, ignored });
-    c.out(`  ${labels[0]}taskquoin show ${n(s.runId)} ${what}`); // i18n-ok: command line to type
-    c.out(`  ${labels[1]}${t('workflow.report.approveCmd', { run: n(s.runId), gate, hash: p.binding.slice(0, 12) })}`);
+    // In the console the commands to type are the console's own (/show, /approve: it asks the name and the hash).
+    const inConsole = !!c.onEvent;
+    c.out(`  ${labels[0]}${inConsole ? `/show ${what}` : `taskquoin show ${n(s.runId)} ${what}`}`); // i18n-ok: command line to type
+    c.out(`  ${labels[1]}${inConsole ? `/approve ${gate}` : t('workflow.report.approveCmd', { run: n(s.runId), gate, hash: p.binding.slice(0, 12) })}`); // i18n-ok: command to type
     c.out(`  ${' '.repeat(width)}${gate === 'plan' ? t('workflow.report.bindingPlan', { hash: p.binding }) : t('workflow.report.bindingTree', { hash: p.binding })}`);
   }
-  if (s.status === 'interrupted') c.out(`  ${labels[2]}taskquoin resume ${n(s.runId)}`); // i18n-ok: command line to type
+  if (s.status === 'interrupted') c.out(`  ${labels[2]}${c.onEvent ? '/resume' : `taskquoin resume ${n(s.runId)}`}`); // i18n-ok: command line to type
   if (s.status === 'completed') c.out(t('workflow.report.committed', { commit: n(s.commit ?? ''), branch: n(s.branch ?? '') }));
 }
 const exitFor = (s: RunState) => (s.status === 'completed' || s.status === 'waiting-approval' ? 0 : 1);
@@ -402,7 +404,23 @@ export async function cmdRun(c: CliContext, git: GitWorkspace, request: string |
   return exitFor(s);
 }
 
-export async function cmdApprove(c: CliContext, git: GitWorkspace, runId: string | undefined, gate: string | undefined, expect: string | undefined, as: string | undefined): Promise<number> {
+/** `show plan`, `approve`, `resume` without a run id: the newest run waiting for an approval, else the newest run. */
+export function resolveRun(c: CliContext, a: string | undefined, b: string | undefined, bare = false): [string | undefined, string | undefined] {
+  if (a?.startsWith('run-') || (!a && !bare)) return [a, b]; // a bare `show` keeps its usage line
+  let ids: string[] = []; try { ids = readdirSync(c.store.runs).filter(x => x.startsWith('run-')).sort().reverse(); } catch { /* no run yet */ }
+  const waiting = ids.find(id => { try { return loadRunState<RunState>(c.store, id)?.status === 'waiting-approval'; } catch { return false; } });
+  return [waiting ?? ids[0], a];
+}
+
+export async function cmdApprove(c: CliContext, git: GitWorkspace, runId: string | undefined, gate: string | undefined, expect: string | undefined, as: string | undefined, ask?: (q: string) => Promise<string>): Promise<number> {
+  // In a terminal the gate and the hash can be left out: the waiting gate is shown and its 12 characters retyped.
+  const s0 = runId ? loadRunState<RunState>(c.store, runId) : undefined; const p0 = s0 ? pendingApproval(s0) : undefined;
+  if (p0 && !gate) gate = gateWord(p0.node);
+  if (p0 && !expect && ask && gate === gateWord(p0.node)) {
+    c.out(t('workflow.approve.retype', { run: n(runId!), gate, hash: p0.binding.slice(0, 12) }));
+    expect = (await ask(t('workflow.approve.retypePrompt'))).trim();
+    if (!expect) { c.out(t('workflow.approve.cancelled')); return 1; }
+  }
   if (!runId || (gate !== 'plan' && gate !== 'commit') || !expect || !as?.trim()) { c.err(t('workflow.usage.approve')); return 2; }
   if (!loadRunState<RunState>(c.store, runId)) { c.err(t('workflow.unknownRun', { run: n(runId) })); return 1; }
   try {

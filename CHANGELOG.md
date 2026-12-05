@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026.12.1 — 2026-12-05
+
+### Added
+- **Console hardening tested in a real terminal (R5)**: a PTY harness, an adversarial corpus over every console and Dashboard output, and a 10 000-event performance test.
+- **`taskquoin init` onboards the repository**: editor and OS folders (`.idea/`, `.vscode/`, `.cursor/`, `*.swp`, `.DS_Store`...) are kept out of runs through `.git/info/exclude` (local, `.gitignore` untouched); in a terminal it offers to commit `taskquoin.yaml` and to accept the Codex reviewer's unmeasured `connector.write` for 90 days in your git name; `--yes` does both without a question (scripts, IDE tasks); otherwise it prints the exact commands. On an existing `taskquoin.yaml` it keeps the file and still onboards.
+- **The console takes the commands you would type outside it**: `taskquoin show <run> plan` typed in the console runs `/show plan` on that run (same for `approve`, `status`, `resume`...), read-only commands work without their slash (`show plan`), and the gate report in the console says `/show plan` and `/approve plan` instead of the CLI lines.
+- **Fewer steps to approve**: `taskquoin show plan`, `taskquoin approve` and `taskquoin resume` take the newest run waiting for an approval when the run id is left out; in a terminal `taskquoin approve` needs no option (the waiting gate is shown, its 12 characters retyped, the approver is `git config user.name`); the Dashboard's approval centre starts at the hash when git knows your name.
+- **Install from npm**: `npm install -g taskquoin` (signed release, npm provenance) in the README and the installation guide.
+
+### Fixed
+- Under `TERM=dumb`, the console wrote cursor moves (CSI G/J) around every prompt: readline now edits the line only where the cursor may move.
+
 ## 2026.12.0 — 2026-12-05
 
 ### Added

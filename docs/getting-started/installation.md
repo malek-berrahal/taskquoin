@@ -85,13 +85,13 @@ Taskquoin never modifies `~/.claude` or `~/.codex`.
 
 ## Install from npm
 
-An npm package named `taskquoin` is built by `npm run package` (compiled JavaScript, tested once installed under
-`node_modules` and under a path with a space). It is prepared but **not published yet**: the first publish waits for the
-maintainer's signing key and the npm and GitHub settings. Until then, `npm install -g taskquoin` is not available; use
-the source install above.
+```bash
+npm install -g taskquoin
+```
 
-When it is published, the release comes from a signed tag through a protected workflow, with npm provenance (see
-`SECURITY.md`, "Verifying a release"). An npm install needs no shortcut: npm already puts `taskquoin` on your PATH, so
+The package `taskquoin` (compiled JavaScript, tested once installed under `node_modules` and under a path with a space)
+is published from a signed tag through a protected workflow, with npm provenance: its npmjs.com page links the exact
+commit and workflow run that built it (see `SECURITY.md`, "Verifying a release"). An npm install needs no shortcut: npm already puts `taskquoin` on your PATH, so
 `taskquoin setup` just says so.
 
 ## First launch
@@ -114,7 +114,7 @@ Anywhere else (a script, a pipe), `taskquoin` alone prints the list of commands.
 ```shell
 $ taskquoin help
 $ taskquoin version
-taskquoin 2026.12.0
+taskquoin 2026.12.1
 ```
 
 ![The Taskquoin console at start-up](../assets/screens/en/console.svg)

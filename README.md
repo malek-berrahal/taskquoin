@@ -6,7 +6,7 @@ not merely written in a prompt.
 
 ![The Taskquoin console: the squad with each agent's real verdict, and the commands](docs/assets/screens/en/console.svg)
 
-> **Status: 2026.12.0 — alpha.** Tested on Linux (WSL2, ext4) with Claude Code 2.1.327, Codex 0.157.1 and
+> **Status: 2026.12.1 — alpha.** Tested on Linux (WSL2, ext4) with Claude Code 2.1.327, Codex 0.157.1 and
 > OpenCode 1.19.5; macOS and Windows are not verified yet. Screens in this README come from a demo repository with
 > simulated AI agents; every command shown is the real CLI.
 
@@ -104,16 +104,14 @@ comparative live benchmark (Claude Code alone, Codex alone, GitHub Copilot, thro
 ## Quick start
 
 ```bash
-# 1. Install (Linux / WSL2)
+# 1. Install (Linux / WSL2, Node.js 22.18 or later)
 sudo apt install -y bubblewrap socat
-git clone <this repository> ~/taskquoin && cd ~/taskquoin
-npm install --ignore-scripts
-bin/taskquoin setup                      # puts `taskquoin` on your PATH (~/.local/bin)
+npm install -g taskquoin                 # signed release with npm provenance; from source: docs/getting-started/installation.md
 
 # 2. Prepare your repository
 cd ~/my-project                          # a git repository with a test command
-taskquoin init                           # writes taskquoin.yaml for the detected stack
-git add taskquoin.yaml && git commit -m "taskquoin init"   # a run needs a clean tree
+taskquoin init                           # writes taskquoin.yaml; offers to commit it and to accept the Codex risk
+                                         # (--yes: no questions; editor folders are kept out of runs, locally)
 taskquoin doctor                         # certifies each agent; says where your code goes
 ```
 
