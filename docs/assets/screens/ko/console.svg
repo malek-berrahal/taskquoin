@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="996" height="738" viewBox="0 0 996 738" role="img" aria-label="~/calc — taskquoin">
+<svg xmlns="http://www.w3.org/2000/svg" width="996" height="758" viewBox="0 0 996 758" role="img" aria-label="~/calc — taskquoin">
 <title>~/calc — taskquoin</title>
-<rect width="996" height="738" rx="8" fill="#1a1b26"/>
+<rect width="996" height="758" rx="8" fill="#1a1b26"/>
 <path d="M0 8a8 8 0 0 1 8-8h980a8 8 0 0 1 8 8v22h-996z" fill="#16161e"/>
 <circle cx="16" cy="15" r="5" fill="#f7768e"/>
 <circle cx="33" cy="15" r="5" fill="#e0af68"/>
@@ -56,7 +56,7 @@
 <rect x="411.6" y="74" width="5.2" height="10.4" fill="#bb9af7"/>
 <rect x="416.4" y="74" width="5.2" height="10.4" fill="#bb9af7"/>
 <rect x="430.8" y="64" width="10.0" height="20.4" fill="#bb9af7"/>
-<text x="882 891.6 901.2 910.8 920.4 930 939.6 949.2 958.8 968.4" y="79" fill="#9aa5ce">v2026.11.1</text>
+<text x="882 891.6 901.2 910.8 920.4 930 939.6 949.2 958.8 968.4" y="79" fill="#9aa5ce">v2026.12.0</text>
 <rect x="37.2" y="84" width="10.0" height="20.4" fill="#7dcfff"/>
 <rect x="46.8" y="84" width="10.0" height="20.4" fill="#7dcfff"/>
 <rect x="56.4" y="84" width="10.0" height="20.4" fill="#7dcfff"/>
@@ -134,7 +134,7 @@
 <text x="536.4 555.6" y="199" fill="#c0caf5">가능</text>
 <text x="37.2 56.4" y="219" fill="#9aa5ce">정책</text>
 <text x="123.6 133.2 142.8 152.4 162 171.6 181.2 190.8 200.4 210 219.6 229.2 238.8 248.4" y="219" fill="#c0caf5">taskquoin.yaml</text>
-<text x="267.6 277.2 286.8 296.4 306 315.6 325.2 334.8 344.4 354 363.6 373.2" y="219" fill="#c0caf5">b4432ff9d900</text>
+<text x="267.6 277.2 286.8 296.4 306 315.6 325.2 334.8 344.4 354 363.6 373.2" y="219" fill="#c0caf5">5b04c7d78893</text>
 <text x="392.4" y="219" fill="#c0caf5">·</text>
 <text x="411.6 421.2 430.8 440.4 450 459.6 469.2 478.8 488.4 498 507.6 526.8" y="219" fill="#e0af68">2026-12-31까지</text>
 <text x="555.6 574.8 594" y="219" fill="#e0af68">승인된</text>
@@ -251,48 +251,57 @@
 <text x="642 661.2" y="559" fill="#c0caf5">다시</text>
 <text x="690 709.2 728.4 747.6" y="559" fill="#c0caf5">입력해야</text>
 <text x="776.4 795.6 814.8" y="559" fill="#c0caf5">합니다</text>
-<text x="37.2 46.8 56.4 66 75.6 85.2 94.8" y="579" fill="#c0caf5">/agents</text>
-<text x="325.2 344.4 363.6 382.8 402" y="579" fill="#c0caf5">에이전트와</text>
-<text x="430.8" y="579" fill="#c0caf5">그</text>
-<text x="459.6 478.8" y="579" fill="#c0caf5">권한</text>
-<text x="37.2 46.8 56.4 66 75.6 85.2 94.8" y="599" fill="#c0caf5">/doctor</text>
-<text x="325.2 344.4" y="599" fill="#c0caf5">머신</text>
-<text x="373.2 392.4 411.6" y="599" fill="#c0caf5">상태와</text>
-<text x="440.4 459.6 478.8 498" y="599" fill="#c0caf5">에이전트</text>
-<text x="526.8 546" y="599" fill="#c0caf5">인증</text>
-<text x="37.2 46.8 56.4 66 75.6 85.2 94.8" y="619" fill="#c0caf5">/skills</text>
-<text x="325.2 344.4 363.6" y="619" fill="#c0caf5">설치된</text>
-<text x="392.4 411.6 430.8" y="619" fill="#c0caf5">스킬과</text>
-<text x="459.6 478.8" y="619" fill="#c0caf5">상태</text>
-<text x="37.2 46.8 56.4 66 75.6 85.2 94.8 104.4" y="639" fill="#c0caf5">/upgrade</text>
-<text x="123.6 133.2 142.8 152.4 162 171.6 181.2 190.8 200.4 210 219.6 229.2 238.8 248.4 258 267.6 277.2 286.8 296.4" y="639" fill="#c0caf5">[auto|path|install]</text>
-<text x="325.2 334.8" y="639" fill="#c0caf5">AI</text>
-<text x="354 373.2" y="639" fill="#c0caf5">도구</text>
-<text x="402 421.2 440.4" y="639" fill="#c0caf5">버전:</text>
-<text x="459.6 478.8 498" y="639" fill="#c0caf5">표시,</text>
-<text x="517.2 536.4 555.6" y="639" fill="#c0caf5">사용할</text>
-<text x="584.4 603.6" y="639" fill="#c0caf5">버전</text>
-<text x="632.4 651.6 670.8" y="639" fill="#c0caf5">선택,</text>
-<text x="690 709.2 728.4" y="639" fill="#c0caf5">측정된</text>
-<text x="757.2 766.8 776.4 786 795.6 805.2" y="639" fill="#c0caf5">Claude</text>
-<text x="824.4 834 843.6 853.2" y="639" fill="#c0caf5">Code</text>
-<text x="872.4 891.6 910.8" y="639" fill="#c0caf5">재설치</text>
-<text x="37.2 46.8 56.4 66 75.6" y="659" fill="#c0caf5">/help</text>
-<text x="325.2" y="659" fill="#c0caf5">이</text>
-<text x="354 373.2 392.4" y="659" fill="#c0caf5">도움말</text>
-<text x="37.2 46.8 56.4 66 75.6" y="679" fill="#c0caf5">/quit</text>
-<text x="325.2 344.4" y="679" fill="#c0caf5">콘솔</text>
-<text x="373.2 392.4" y="679" fill="#c0caf5">종료</text>
-<text x="18 27.6 37.2 46.8 66" y="699" fill="#c0caf5">Tab으로</text>
-<text x="94.8 114 133.2 152.4" y="699" fill="#c0caf5">명령어를</text>
-<text x="181.2 200.4" y="699" fill="#c0caf5">자동</text>
-<text x="229.2 248.4 267.6 286.8 306" y="699" fill="#c0caf5">완성하고,</text>
-<text x="325.2 334.8" y="699" fill="#c0caf5">/를</text>
-<text x="363.6 382.8 402 421.2" y="699" fill="#c0caf5">입력하면</text>
-<text x="450" y="699" fill="#c0caf5">이</text>
-<text x="478.8 498 517.2" y="699" fill="#c0caf5">메뉴가</text>
-<text x="546 565.2 584.4 603.6 622.8 642" y="699" fill="#c0caf5">표시됩니다.</text>
-<text x="18 27.6 37.2 46.8 56.4 66 75.6 85.2 94.8" y="719" fill="#5ef2c2">taskquoin</text>
-<text x="114" y="719" fill="#5ef2c2">›</text>
-<text x="133.2 142.8 152.4 162 171.6" y="719" fill="#c0caf5">/quit</text>
+<text x="37.2 46.8 56.4 66 75.6 85.2 94.8 104.4 114 123.6" y="579" fill="#c0caf5">/dashboard</text>
+<text x="325.2 344.4 363.6" y="579" fill="#c0caf5">실행과</text>
+<text x="392.4 411.6 430.8 450 469.2" y="579" fill="#c0caf5">에이전트의</text>
+<text x="498 517.2 536.4" y="579" fill="#c0caf5">실시간</text>
+<text x="565.2 584.4" y="579" fill="#c0caf5">읽기</text>
+<text x="613.2 632.4" y="579" fill="#c0caf5">전용</text>
+<text x="661.2 680.4" y="579" fill="#c0caf5">화면</text>
+<text x="709.2 718.8 738 757.2" y="579" fill="#c0caf5">(터미널</text>
+<text x="786 805.2 824.4" y="579" fill="#c0caf5">필요)</text>
+<text x="37.2 46.8 56.4 66 75.6 85.2 94.8" y="599" fill="#c0caf5">/agents</text>
+<text x="325.2 344.4 363.6 382.8 402" y="599" fill="#c0caf5">에이전트와</text>
+<text x="430.8" y="599" fill="#c0caf5">그</text>
+<text x="459.6 478.8" y="599" fill="#c0caf5">권한</text>
+<text x="37.2 46.8 56.4 66 75.6 85.2 94.8" y="619" fill="#c0caf5">/doctor</text>
+<text x="325.2 344.4" y="619" fill="#c0caf5">머신</text>
+<text x="373.2 392.4 411.6" y="619" fill="#c0caf5">상태와</text>
+<text x="440.4 459.6 478.8 498" y="619" fill="#c0caf5">에이전트</text>
+<text x="526.8 546" y="619" fill="#c0caf5">인증</text>
+<text x="37.2 46.8 56.4 66 75.6 85.2 94.8" y="639" fill="#c0caf5">/skills</text>
+<text x="325.2 344.4 363.6" y="639" fill="#c0caf5">설치된</text>
+<text x="392.4 411.6 430.8" y="639" fill="#c0caf5">스킬과</text>
+<text x="459.6 478.8" y="639" fill="#c0caf5">상태</text>
+<text x="37.2 46.8 56.4 66 75.6 85.2 94.8 104.4" y="659" fill="#c0caf5">/upgrade</text>
+<text x="123.6 133.2 142.8 152.4 162 171.6 181.2 190.8 200.4 210 219.6 229.2 238.8 248.4 258 267.6 277.2 286.8 296.4" y="659" fill="#c0caf5">[auto|path|install]</text>
+<text x="325.2 334.8" y="659" fill="#c0caf5">AI</text>
+<text x="354 373.2" y="659" fill="#c0caf5">도구</text>
+<text x="402 421.2 440.4" y="659" fill="#c0caf5">버전:</text>
+<text x="459.6 478.8 498" y="659" fill="#c0caf5">표시,</text>
+<text x="517.2 536.4 555.6" y="659" fill="#c0caf5">사용할</text>
+<text x="584.4 603.6" y="659" fill="#c0caf5">버전</text>
+<text x="632.4 651.6 670.8" y="659" fill="#c0caf5">선택,</text>
+<text x="690 709.2 728.4" y="659" fill="#c0caf5">측정된</text>
+<text x="757.2 766.8 776.4 786 795.6 805.2" y="659" fill="#c0caf5">Claude</text>
+<text x="824.4 834 843.6 853.2" y="659" fill="#c0caf5">Code</text>
+<text x="872.4 891.6 910.8" y="659" fill="#c0caf5">재설치</text>
+<text x="37.2 46.8 56.4 66 75.6" y="679" fill="#c0caf5">/help</text>
+<text x="325.2" y="679" fill="#c0caf5">이</text>
+<text x="354 373.2 392.4" y="679" fill="#c0caf5">도움말</text>
+<text x="37.2 46.8 56.4 66 75.6" y="699" fill="#c0caf5">/quit</text>
+<text x="325.2 344.4" y="699" fill="#c0caf5">콘솔</text>
+<text x="373.2 392.4" y="699" fill="#c0caf5">종료</text>
+<text x="18 27.6 37.2 46.8 66" y="719" fill="#c0caf5">Tab으로</text>
+<text x="94.8 114 133.2 152.4" y="719" fill="#c0caf5">명령어를</text>
+<text x="181.2 200.4" y="719" fill="#c0caf5">자동</text>
+<text x="229.2 248.4 267.6 286.8 306" y="719" fill="#c0caf5">완성하고,</text>
+<text x="325.2 334.8" y="719" fill="#c0caf5">/를</text>
+<text x="363.6 382.8 402 421.2" y="719" fill="#c0caf5">입력하면</text>
+<text x="450" y="719" fill="#c0caf5">이</text>
+<text x="478.8 498 517.2" y="719" fill="#c0caf5">메뉴가</text>
+<text x="546 565.2 584.4 603.6 622.8 642" y="719" fill="#c0caf5">표시됩니다.</text>
+<text x="18 27.6 37.2 46.8 56.4 66 75.6 85.2 94.8" y="739" fill="#5ef2c2">taskquoin</text>
+<text x="114" y="739" fill="#5ef2c2">›</text>
+<text x="133.2 142.8 152.4 162 171.6" y="739" fill="#c0caf5">/quit</text>
 </g></svg>
