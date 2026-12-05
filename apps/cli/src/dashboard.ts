@@ -48,7 +48,7 @@ function last(focus: Focus, m: DashboardModel): number {
   }
 }
 
-const focused = (ui: UiState, focus: Focus): UiState => ({ ...ui, focus, ...(TABBED.includes(focus) ? { tab: focus as UiState['tab'] } : {}) });
+const focused = (ui: UiState, focus: Focus): UiState => ({ ...ui, ...(ui.squad ? { squad: false } : {}), focus, ...(TABBED.includes(focus) ? { tab: focus as UiState['tab'] } : {}) });
 
 function keyOf(key: Key): string | undefined {
   switch (key.name) {
@@ -101,12 +101,14 @@ function step(ui: UiState, key: Key, m: DashboardModel, effects: Effect[], vh: n
   }
   if (key.name === 'esc') {
     const { notice: _gone, ...rest } = ui;
-    return { ...rest, help: false };
+    // Esc closes one thing at a time: the help or a notice first, then the squad's office
+    return { ...rest, help: false, ...(ui.squad && !ui.help && ui.notice === undefined ? { squad: false } : {}) };
   }
   const c = keyOf(key);
   if (c === 'q' && key.name === 'char') { effects.push({ kind: 'quit' }); return ui; }
   if (key.name === 'char' && c === '?') return { ...ui, help: !ui.help };
   if (ui.help) return ui; // the overlay owns the keyboard: only ?, Esc, Ctrl+C and q act
+  if (key.name === 'char' && c === 's') return { ...ui, squad: !ui.squad }; // the squad's office, and back
   if (key.name === 'tab' || key.name === 'backtab') {
     const at = ORDER.indexOf(ui.focus);
     return focused(ui, ORDER[(at + (key.name === 'tab' ? 1 : ORDER.length - 1)) % ORDER.length]!);
@@ -118,7 +120,7 @@ function step(ui: UiState, key: Key, m: DashboardModel, effects: Effect[], vh: n
     if (c === 'p') {
       // the centre opens only for a key pressed alone, for a gate that waits, when this dashboard can approve
       if (!multi && ui.approveHere && m.selected?.view.pending) effects.push({ kind: 'open-center' });
-      return { ...ui, focus: 'approvals' };
+      return { ...ui, ...(ui.squad ? { squad: false } : {}), focus: 'approvals' };
     }
     if (c === 'd') { effects.push({ kind: 'open-viewer', which: 'review' }); return ui; }
     if (c === 'v') { effects.push({ kind: 'open-viewer', which: 'verify' }); return ui; }
@@ -134,6 +136,7 @@ function step(ui: UiState, key: Key, m: DashboardModel, effects: Effect[], vh: n
     else if (c === 'G') to = Number.MAX_SAFE_INTEGER;
   }
   if (delta === undefined && to === undefined) return ui; // anything else is ignored
+  if (ui.squad) return ui; // the office has no cursor: nothing moves unseen
   const max = last(ui.focus, m);
   const from = Math.min(ui.pos[ui.focus], max);
   const next = clampPos(to ?? from + delta!, max);

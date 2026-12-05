@@ -45,30 +45,55 @@ export const SPRITE_ROWS = 10;
 export const pixelArt = (caps: Caps): boolean => caps.colorDepth >= 8 && caps.charset === 'utf8' && !caps.plain;
 
 const to256 = ([r, g, b]: [number, number, number]) => 16 + 36 * Math.round(r / 51) + 6 * Math.round(g / 51) + Math.round(b / 51);
-const sgr = (layer: 38 | 48, c: [number, number, number], caps: Caps) => (caps.colorDepth === 24 ? `\x1b[${layer};2;${c.join(';')}m` : `\x1b[${layer};5;${to256(c)}m`);
+const sgr = (layer: 38 | 48, c: RGB, caps: Caps) => (caps.colorDepth === 24 ? `\x1b[${layer};2;${c.join(';')}m` : `\x1b[${layer};5;${to256(c)}m`);
 
-/** Pixel rows to half-block terminal rows: the upper pixel is the foreground of `▀`, the lower one its background. */
-function halfBlocks(px: string[], color: (ch: string) => [number, number, number] | undefined, caps: Caps): string[] {
+type RGB = [number, number, number];
+type Grid = (RGB | undefined)[][];
+
+/**
+ * A pixel grid as half-block terminal rows: the upper pixel is the foreground of `▀`, the lower one its background.
+ * A colour code is written only where the colour changes, so a frame stays small; every row ends with a reset.
+ */
+function blocks(grid: Grid, caps: Caps): string[] {
   const out: string[] = [];
-  for (let r = 0; r < px.length; r += 2) {
-    let line = '';
-    for (let c = 0; c < px[r].length; c++) {
-      const top = color(px[r][c]); const bottom = color(px[r + 1]?.[c] ?? '.');
-      if (!top && !bottom) line += '\x1b[0m ';
-      else if (top && bottom) line += `\x1b[0m${sgr(38, top, caps)}${sgr(48, bottom, caps)}▀`;
-      else line += `\x1b[0m${sgr(38, (top ?? bottom)!, caps)}${top ? '▀' : '▄'}`;
+  const same = (x: RGB | undefined, y: RGB | undefined) => (x === y) || (!!x && !!y && x[0] === y[0] && x[1] === y[1] && x[2] === y[2]);
+  for (let r = 0; r < grid.length; r += 2) {
+    let line = ''; let fg: RGB | undefined; let bg: RGB | undefined; const up = grid[r]; const low = grid[r + 1] ?? [];
+    for (let c = 0; c < up.length; c++) {
+      const top = up[c]; const bottom = low[c];
+      const wantBg = top && bottom ? bottom : undefined; const wantFg = top ?? bottom;
+      if (!same(bg, wantBg)) { line += wantBg ? sgr(48, wantBg, caps) : '\x1b[49m'; bg = wantBg; }
+      if (wantFg && !same(fg, wantFg)) { line += sgr(38, wantFg, caps); fg = wantFg; }
+      line += !top && !bottom ? ' ' : top ? '▀' : '▄';
     }
     out.push(line + '\x1b[0m');
   }
   return out;
 }
 
-/** The rows of one small mascot, or [] when the terminal cannot show pixel art. Odd frames move the smoke up a row. */
+/** Pixel rows (one character per pixel) to half-block terminal rows. */
+function halfBlocks(px: string[], color: (ch: string) => RGB | undefined, caps: Caps): string[] {
+  return blocks(px.map(row => [...row].map(color)), caps);
+}
+
+/**
+ * A mascot's pixels for a frame: on odd frames the smoke ('S') rises one row, and Bino types — the text on his
+ * screen changes and two sparks fly beside the laptop.
+ */
+function pose(m: Mascot, frame: number): string[] {
+  const px = SPRITES[m];
+  if (frame % 2 === 0 || m === 'archi') return px; // Archi reads: nothing of his moves
+  const moved = px.map((row, r) => [...row].map((ch, c) => (ch === 'S' ? '.' : ch === '.' && px[r + 1]?.[c] === 'S' ? 'S' : ch)).join(''));
+  if (m !== 'bino') return moved;
+  const set = (r: number, c: number, ch: string): void => { moved[r] = moved[r]!.slice(0, c) + ch + moved[r]!.slice(c + 1); };
+  set(14, 7, 'M'); set(14, 8, 'G'); set(14, 10, 'G'); set(14, 11, 'M'); set(15, 8, 'M'); set(11, 13, 'M'); set(12, 14, 'M');
+  return moved;
+}
+
+/** The rows of one small mascot, or [] when the terminal cannot show pixel art. Odd frames move it (smoke, typing). */
 export function sprite(m: Mascot, caps: Caps, frame = 0): string[] {
   if (!pixelArt(caps)) return [];
-  let px = SPRITES[m];
-  if (frame % 2 === 1) px = px.map((row, r) => [...row].map((ch, c) => (ch === 'S' ? '.' : ch === '.' && px[r + 1]?.[c] === 'S' ? 'S' : ch)).join(''));
-  return halfBlocks(px, (ch) => PALETTE[ch], caps);
+  return halfBlocks(pose(m, frame), (ch) => PALETTE[ch], caps);
 }
 
 /** The desk scenes from the owner's pixel art (36 pixels high, one frame per pose), and their palette. */
@@ -98,6 +123,28 @@ export function scene(m: Mascot, mood: Mood, caps: Caps, frame = 0): string[] {
   const fs = SCENES[m]; const w = sceneWidth(m);
   const pick = mood !== 'working' || fs.length === 1 ? fs[0] : m === 'bino' ? fs[1 + (frame % 2)] : fs[frame % fs.length];
   return halfBlocks(pick.map(r => r.padEnd(w, '.')), (ch) => (ch === '.' ? undefined : SCENE_PALETTE[parseInt(ch, 36)]), caps);
+}
+
+/** Where a mascot goes in the office row: its first cell and the cells it may use. */
+export interface Slot { x: number; width: number; mascot: Mascot; mood: Mood }
+/** The desk under each mascot of the office row: one terminal row. */
+export const DESK_ROWS = 1;
+const DESK: RGB[] = [[200, 120, 104], [136, 88, 72]];
+
+/**
+ * The small mascots, each centred in its slot with a one-row desk under it, on one canvas exactly `width` columns
+ * wide: SPRITE_ROWS + DESK_ROWS lines. A working mascot moves with `frame` (Bino types, Pipo's pipe smokes).
+ */
+export function spriteRow(slots: Slot[], width: number, caps: Caps, frame = 0): string[] {
+  if (!pixelArt(caps) || width <= 0) return [];
+  const H = SPRITE_ROWS * 2;
+  const grid: Grid = Array.from({ length: H + DESK_ROWS * 2 }, () => new Array<RGB | undefined>(width).fill(undefined));
+  for (const s of slots) {
+    const px = pose(s.mascot, s.mood === 'working' ? frame : 0); const w = spriteWidth(s.mascot); const x = s.x + Math.max(0, Math.floor((s.width - w) / 2));
+    px.forEach((row, r) => [...row].forEach((ch, c) => { const col = PALETTE[ch]; if (col && x + c < width) grid[r]![x + c] = col; }));
+    for (let c = Math.max(s.x, x - 3); c < Math.min(s.x + s.width, x + w + 3, width); c++) { grid[H]![c] = DESK[0]; grid[H + 1]![c] = DESK[1]; }
+  }
+  return blocks(grid, caps);
 }
 
 const FACES: Record<Mascot, Record<Mood, string>> = {

@@ -11,10 +11,11 @@ import { displayWidth } from '../../i18n/width.ts';
 import type { DashboardModel, RunEntry, SelectedRun } from '../../dashboard-data.ts';
 import type { Caps } from '../caps.ts';
 import { n } from '../neutral.ts';
-import { bold, ellipsis, glyph, mark, paint, selected as selectedBg, stateToken } from '../tokens.ts';
+import { bold, brandMark, brandDots, ellipsis, glyph, mark, paint, selected as selectedBg, stateToken } from '../tokens.ts';
 import { clip, clock, cut, localWhen, pad, wrap } from '../text.ts';
 import { renderAgents } from './agent-list.ts';
-import { agentRows } from '../../dashboard-data.ts';
+import { agentRows, officeOfDashboard } from '../../dashboard-data.ts';
+import { renderOffice } from './squad-office.ts';
 import { renderEvents } from './event-viewer.ts';
 import { panel, section } from './panel.ts';
 import { renderHelp } from './help-panel.ts';
@@ -29,7 +30,7 @@ export interface CenterScreen { render(caps: Caps, height: number): string[] }
  * `approveHere`: this dashboard can approve (the approval center, `p`); else the Approvals panel names /approve and
  * taskquoin approve. `quit`: the question asked when quitting while a `taskquoin approve` process still runs.
  */
-export interface UiState { screen: 'main' | 'viewer' | 'center'; focus: Focus; tab: 'runs' | 'agents' | 'events'; pos: Record<Focus, number>; help: boolean; notice?: string; viewer?: ViewerState; center?: CenterScreen; approveHere?: boolean; quit?: { short: string; pid: number } }
+export interface UiState { screen: 'main' | 'viewer' | 'center'; focus: Focus; tab: 'runs' | 'agents' | 'events'; pos: Record<Focus, number>; help: boolean; /** The squad's office (`s`) instead of the panels. */ squad?: boolean; notice?: string; viewer?: ViewerState; center?: CenterScreen; approveHere?: boolean; quit?: { short: string; pid: number } }
 export type Mode = 'wide' | 'stacked' | 'narrow' | 'too-small';
 
 export const initialUi = (): UiState => ({ screen: 'main', focus: 'pipeline', tab: 'runs', pos: { pipeline: 0, approvals: 0, runs: 0, agents: 0, events: 0 }, help: false });
@@ -43,7 +44,7 @@ export function layoutMode(caps: Caps): Mode {
 const NBSP = ' ';
 const FOOTER_KEYS = (): [string, string][] => [
   ['r', t('dashboard.frame.key.runs')], ['a', t('dashboard.frame.key.agents')], ['d', t('dashboard.frame.key.diff')], ['l', t('dashboard.frame.key.log')],
-  ['v', t('dashboard.frame.key.verify')], ['p', t('dashboard.frame.key.approvals')], ['?', t('dashboard.frame.key.help')], ['q', t('dashboard.frame.key.quit')],
+  ['v', t('dashboard.frame.key.verify')], ['p', t('dashboard.frame.key.approvals')], ['s', t('dashboard.frame.key.squad')], ['?', t('dashboard.frame.key.help')], ['q', t('dashboard.frame.key.quit')],
 ];
 const TITLE: Record<Focus, () => string> = {
   pipeline: () => t('dashboard.frame.pipeline'), approvals: () => t('dashboard.frame.approvals'), runs: () => t('dashboard.frame.runs'),
@@ -239,16 +240,26 @@ function stacked(m: DashboardModel, ui: UiState, caps: Caps, now: number): strin
   ];
 }
 
+/**
+ * The squad's office (`s`): the selected run as the console shows it live — header, status boxes, desks, cards, the
+ * step, the last events — from the control store only, then the footer. The decoration moves with the clock the frame
+ * is given (one step a second, only while the loop ticks); still without motion.
+ */
+function squadView(m: DashboardModel, ui: UiState, caps: Caps, now: number): string[] {
+  const frame = caps.motion ? Math.floor(now / 1000) : 0;
+  return [...renderOffice(officeOfDashboard(m, now), caps, { width: caps.columns, height: caps.rows - 1, fill: true }, now, frame), footer(m, ui, caps, caps.columns < 80)];
+}
+
 function narrow(m: DashboardModel, ui: UiState, caps: Caps, now: number): string[] {
   const w = caps.columns, sel = m.selected;
-  const lead = ` ${caps.charset === 'utf8' ? '▙' : '#'} `;
+  const lead = ` ${brandDots(caps) || brandMark(caps)} `;
   let top: string;
-  if (!sel) top = paint('mint', lead, caps) + paint('muted', cut(t('dashboard.top.noRun'), Math.max(0, w - displayWidth(lead)), ellipsis(caps)), caps);
+  if (!sel) top = lead + paint('muted', cut(t('dashboard.top.noRun'), Math.max(0, w - displayWidth(lead)), ellipsis(caps)), caps);
   else {
     const status = sel.view.status as RunStatusView, state = runState(status, sel.liveness);
     const st = `${glyph(state, caps)} ${statusWord(status, sel.liveness)}`;
     const head = cut(shortOf(m, sel), Math.max(0, w - displayWidth(lead) - displayWidth(st) - 1), ellipsis(caps));
-    top = paint('mint', lead, caps) + head + ' ' + paint(stateToken(state), st, caps);
+    top = lead + head + ' ' + paint(stateToken(state), st, caps);
   }
   const action = sel ? ' ' + renderApprovals(sel, 0, w - 1, caps, ui.approveHere === true)[0]! : '';
   const kind = ui.focus, count = markedLabel(sel);
@@ -295,7 +306,7 @@ export function renderDashboard(m: DashboardModel, ui: UiState, caps: Caps, now:
   let lines: string[];
   if (mode === 'too-small') lines = tooSmall(caps);
   else {
-    lines = mode === 'wide' ? wide(m, ui, caps, now) : mode === 'stacked' ? stacked(m, ui, caps, now) : narrow(m, ui, caps, now);
+    lines = ui.squad ? squadView(m, ui, caps, now) : mode === 'wide' ? wide(m, ui, caps, now) : mode === 'stacked' ? stacked(m, ui, caps, now) : narrow(m, ui, caps, now);
     if (ui.screen === 'viewer' && ui.viewer) lines = renderViewer(ui.viewer, caps, caps.rows);
     else if (ui.screen === 'center' && ui.center) {
       // the run's top bar, then the centre: the keyboard belongs to the form (no help overlay there)

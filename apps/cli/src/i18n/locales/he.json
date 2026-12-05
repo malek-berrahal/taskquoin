@@ -293,6 +293,7 @@
   "dashboard.frame.key.approvals": "אישורים",
   "dashboard.frame.key.help": "עזרה",
   "dashboard.frame.key.quit": "יציאה",
+  "dashboard.frame.key.squad": "צוות",
   "dashboard.frame.noRuns": "עדיין אין ריצות: הפעילו אחת עם taskquoin run",
   "dashboard.frame.waitingSince": "{gate} ממתין מאז {time}",
   "dashboard.frame.approveHint": "/approve {gate} או taskquoin approve",

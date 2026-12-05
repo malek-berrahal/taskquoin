@@ -97,6 +97,7 @@ Upper case equals lower case, except `G`.
 | `d` | open the diff viewer |
 | `v` | open the Verify viewer |
 | `p` | open the approval center for the selected run's waiting gate; with none waiting, focus Approvals (`none waiting`) |
+| `s` | the squad's office for the selected run, and back to the panels |
 | `?` | help |
 | `q` | quit |
 | `Tab` | next panel (Pipeline, Approvals, Runs, Agents, Events) |
@@ -104,10 +105,28 @@ Upper case equals lower case, except `G`.
 | `j` `k` | move down, up |
 | `g` `G` | top, bottom |
 | `PgUp` `PgDn` | page (10 rows) |
-| `Esc` | close help, clear a notice |
+| `Esc` | close help, clear a notice, then leave the squad's office |
 
 `Ctrl-C` quits like `q` (it closes help first when help is open). Arrow keys, `Home` and `End` move like `j k g G`. A
 paste does nothing here. **No key approves.**
+
+## The squad's office
+
+`s` replaces the panels with the selected run as the console shows it live: the header, the run's boxes (short id,
+branch, time, state), Archi, Bino and Pipo (small, each at a one-row desk), one card per mascot (model, state, time, and its output or
+target), the step of the state machine (`Step 4/9 · Implementation`, one mark per step — never a percentage or a bar)
+and the last events. `s` or `Esc` brings the panels back; `r` `a` `l` `p` and `Tab` go to their panel; `d` `v` `?` `q`
+work as everywhere; `j` `k` do nothing there (the office has no cursor).
+
+It stays read-only: everything comes from the control store. Each card is a step of the run — Archi the planning, Bino
+the implementation, Pipo the critique and then the review — so the Dashboard shows artifact names (`plan`,
+`implement-1`, `diff-1`) where the console shows the file being written and its `+/−`: the Dashboard runs no git
+command. A running step whose process is not known alive is `? not running?`, and its mascot does not work. The
+decoration moves once a second, and only while the selected run has a live running step; an idle Dashboard still writes
+nothing.
+
+It needs 80 × 32 for the mascots; from 80 × 21 it shows the cards without pixel art (also in 16 colours or ASCII), and
+below that a plain list (state, step, last events).
 
 ## The diff and artifact viewer
 

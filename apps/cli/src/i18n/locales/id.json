@@ -291,6 +291,7 @@
   "dashboard.frame.key.approvals": "persetujuan",
   "dashboard.frame.key.help": "bantuan",
   "dashboard.frame.key.quit": "keluar",
+  "dashboard.frame.key.squad": "tim",
   "dashboard.frame.noRuns": "belum ada run: mulai dengan taskquoin run",
   "dashboard.frame.waitingSince": "{gate} menunggu sejak {time}",
   "dashboard.frame.approveHint": "/approve {gate} atau taskquoin approve",

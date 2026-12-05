@@ -20,13 +20,18 @@ import { shownRun } from './tui/view.ts';
 import type { Token } from './tui/tokens.ts';
 import type { AgentRow } from './tui/components/agent-list.ts';
 import type { EventLine } from './tui/components/event-viewer.ts';
-import type { Liveness, RunStatusView } from './tui/components/status-bar.ts';
+import { runState, statusWord, type Liveness, type RunStatusView } from './tui/components/status-bar.ts';
+import { mascotOf } from './tui/components/mascots.ts';
+import { stepLabel } from './tui/components/timeline.ts';
+import { duration } from './tui/text.ts';
+import type { StateName } from './tui/tokens.ts';
+import type { DeskCard, OfficeLog, OfficeModel } from './tui/components/squad-office.ts';
 
 /** Computed once when the dashboard opens (Task 6); every string already neutral. */
 export interface DashStatic { version: string; repo: string; branch?: string; clean?: boolean; acceptedRisks: string[]; squad: SquadMember[]; runtimeVersions: Record<string, string>; checkedAt: string }
 export interface RunEntry { runId: string; short: string; status: RunStatusView; request: string; startedAt: string; waiting?: 'plan' | 'commit'; liveness?: Liveness }
 /** `runId` is the run's directory id: what the centre approves (a state.json naming another run is unreadable). */
-export interface SelectedRun { runId: string; view: RunView<Neutral>; request: string; reason?: string; marked: number; events: EventLine[]; skipped: number; cut: boolean; liveness: Liveness; gone?: true }
+export interface SelectedRun { runId: string; view: RunView<Neutral>; request: string; reason?: string; marked: number; events: EventLine[]; skipped: number; cut: boolean; liveness: Liveness; gone?: true; /** The office's event log (oldest first). */ squadLog?: OfficeLog[] }
 export interface DashboardModel { fixed: DashStatic; runs: RunEntry[]; selected?: SelectedRun; lastChange: string; readError?: string }
 
 export const MAX_RUNS = 50;
@@ -75,6 +80,83 @@ export function eventLine(e: Record<string, unknown>): EventLine {
   }
 }
 
+// ---- the squad's office ------------------------------------------------------------------------------------------
+
+/** What an agent is doing, in words: the planner drafts, the implementer codes, everyone else reviews. */
+export const doingOf = (agent: string): string => (agent === 'planner' ? t('squad.planning') : agent === 'implementer' ? t('squad.coding') : t('squad.reviewing'));
+
+/**
+ * One stored event as a line of the office's log, or undefined for the events it leaves out (the transitions: the
+ * step line shows them). Agent lines carry the mascot; the others are Taskquoin's own (clean room, approvals, run).
+ */
+export function officeLog(e: Record<string, unknown>): OfficeLog | undefined {
+  const type = typeof e.type === 'string' ? e.type : undefined;
+  if (type === undefined || type === 'node.transition') return undefined;
+  const base = eventLine(e);
+  const at = base.at === '' ? {} : { at: base.at };
+  const agent = typeof e.agent === 'string' ? e.agent : undefined;
+  if (agent !== undefined && (type === 'agent.started' || type === 'agent.finished')) {
+    const who = mascotOf(agent);
+    if (type === 'agent.started') return { ...at, who, text: t('squad.log.started', { doing: doingOf(agent), who: n(typeof e.label === 'string' && e.label ? e.label : typeof e.runtime === 'string' ? e.runtime : '?') }) };
+    if (e.status === 'completed') return { ...at, who, text: typeof e.durationMs === 'number' ? t('squad.log.finished', { time: duration(e.durationMs) }) : t('squad.done') };
+    return { ...at, who, text: t('squad.log.failed', { status: n(typeof e.status === 'string' ? e.status : '?') }), tone: 'red' };
+  }
+  if (agent !== undefined && type === 'risk.accepted') return { ...at, who: mascotOf(agent), text: base.text, tone: 'amber' };
+  return { ...at, subject: 'Taskquoin', text: base.text, ...(base.tone ? { tone: base.tone } : {}) };
+}
+
+const SQUAD_LOG_MAX = 40;
+
+/**
+ * The office for the selected run, from what the control store holds (never the working tree: the Dashboard reads no
+ * git): each mascot's card is its step of the state machine — Archi the planning, Bino the implementation, Pipo the
+ * critique then the review. A running step whose process is not known alive is `?` "not running?", never working.
+ */
+export function officeOfDashboard(m: DashboardModel, now: number): OfficeModel {
+  const sel = m.selected;
+  const base = { version: m.fixed.version, where: m.fixed.repo };
+  if (!sel) return { ...base, command: 'taskquoin dashboard', cards: [], log: [] };
+  const view = sel.view, live = sel.liveness === 'live';
+  const status = view.status as RunStatusView;
+  const started = Date.parse(view.startedAt);
+  const runtimeOf = (agent: string | undefined): string | undefined => m.fixed.squad.find(x => x.agent !== undefined && x.agent === agent)?.runtime;
+  const card = (mascot: DeskCard['mascot'], role: string, stepId: string, fallbackAgent: string, last: (artifacts: string[]) => DeskCard['last']): DeskCard => {
+    const st = view.steps.find(x => x.id === stepId);
+    const agent = st?.runs?.at(-1)?.agent ?? st?.agent ?? fallbackAgent;
+    const model = st?.runs?.findLast(r => r.model)?.model ?? st?.model ?? runtimeOf(agent);
+    const since = st?.startedAt ? Date.parse(st.startedAt) : NaN;
+    let state: DeskCard['state'] = { name: 'pending', word: t('squad.waiting') }; let mood: DeskCard['mood'] = 'waiting';
+    if (st?.state === 'running') { if (live) { state = { name: 'running', word: doingOf(agent) }; mood = 'working'; } else state = { name: 'unknown', word: t('dashboard.status.notRunning') }; }
+    else if (st?.state === 'done') { state = { name: 'done', word: t('squad.done') }; mood = 'done'; }
+    else if (st?.state === 'failed') { state = status === 'interrupted' ? { name: 'interrupted', word: t('dashboard.status.interrupted') } : { name: 'failed', word: t('squad.failed') }; mood = 'failed'; }
+    else if (st?.state === 'unknown') state = { name: 'unknown', word: t('timeline.state.unknown') };
+    const l = last(st?.artifacts ?? []);
+    return { mascot, role, mood, state, ...(model ? { model } : {}), ...(mood === 'working' && Number.isFinite(since) ? { since } : {}), ...(st?.durationMs !== undefined && mood !== 'working' ? { durationMs: st.durationMs } : {}), ...(l ? { last: l } : {}) };
+  };
+  const newest = (names: string[], re: RegExp): string | undefined => names.filter(x => re.test(x)).sort((a, b) => Number(a.split('-').at(-1)) - Number(b.split('-').at(-1))).at(-1);
+  const review = view.steps.find(x => x.id === 'review');
+  const reviewing = review !== undefined && review.state !== 'pending';
+  const cards: DeskCard[] = [
+    card('archi', t('console.role.planner'), 'planning', 'planner', (a) => ({ label: t('squad.row.output'), ...(a.some(x => x === 'plan') ? { value: 'plan' } : {}) })),
+    card('bino', t('console.role.implementer'), 'implementation', 'implementer', (a) => { const v = newest(a, /^implement-\d+$/); return { label: t('squad.row.output'), ...(v ? { value: v } : {}) }; }),
+    reviewing
+      ? card('pipo', t('console.role.challenger'), 'review', 'challenger', (a) => { const v = newest(a, /^diff-\d+$/); return { label: t('squad.row.target'), ...(v ? { value: v } : {}) }; })
+      : card('pipo', t('console.role.challenger'), 'critique', 'challenger', () => ({ label: t('squad.row.target'), ...(view.steps.find(x => x.id === 'planning')?.artifacts.some(x => x === 'plan') ? { value: 'plan' } : {}) })),
+  ];
+  const marks = view.steps.map((s): StateName => (s.state === 'running' ? (live ? 'running' : 'unknown') : s.state === 'failed' ? (status === 'interrupted' ? 'interrupted' : 'failed') : s.state));
+  let at = view.steps.findIndex(s => s.state === 'running' || s.state === 'waiting' || s.state === 'failed');
+  if (at < 0) at = Math.max(0, view.steps.findLastIndex(s => s.state === 'done'));
+  const step = view.steps[at];
+  return {
+    ...base, command: sel.request ? `taskquoin run "${sel.request}"` : 'taskquoin run',
+    run: {
+      short: n(sel.runId.split('-').at(-1) || sel.runId), ...(view.branch ? { branch: view.branch } : {}), state: runState(status, sel.liveness), word: statusWord(status, sel.liveness),
+      ...(status === 'running' && live && Number.isFinite(started) ? { elapsedMs: Math.max(0, now - started) } : {}), startedAt: view.startedAt,
+    },
+    cards, ...(step ? { step: { index: at + 1, label: stepLabel(step.id), marks } } : {}), log: sel.squadLog ?? [],
+  };
+}
+
 // ---- agent rows --------------------------------------------------------------------------------------------------
 
 /** The Agents panel's rows: the squad with each agent's runtime version, last model and, when live, its running step. */
@@ -103,12 +185,13 @@ const defaultIsAlive = (pid: number): boolean | undefined => {
 };
 
 /**
- * The pid written in runs/<id>/lock, read only (one descriptor: never a link, never a FIFO, at most 32 bytes): an
- * integer above 0 or nothing (kill(0) would signal our own group).
+ * The pid written in runs/<id>/lock, read only (one descriptor: never a link, never a FIFO, at most 64 bytes): an
+ * integer above 0 or nothing (kill(0) would signal our own group). The lock's first line is the pid; `taskquoin run`
+ * writes the process's start time on a second line (workflow-cli.ts lockContent), which is not read here.
  */
 function lockPid(store: RepoStore, id: string): number | undefined {
   try {
-    const text = readRegularFile(join(store.runs, id, 'lock'), { maxBytes: 32 }).bytes.toString('utf8').trim();
+    const text = (readRegularFile(join(store.runs, id, 'lock'), { maxBytes: 64 }).bytes.toString('utf8').split('\n')[0] ?? '').trim();
     if (!/^\d{1,10}$/.test(text)) return undefined;
     const pid = Number(text);
     return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
@@ -284,7 +367,7 @@ export function createWatcher(store: RepoStore, fixed: DashStatic, o: { runId?: 
     const req = neutralize(reqText, { singleLine: true }); marked += req.marked;
     const events = raw.map(eventLine).reverse();
     for (const e of events) marked += e.marked;
-    return { runId: id, view: shown.view, request: req.text, ...(shown.view.reason !== undefined ? { reason: shown.view.reason } : {}), marked, events, skipped, cut, liveness: lv(state.status) };
+    return { runId: id, view: shown.view, request: req.text, ...(shown.view.reason !== undefined ? { reason: shown.view.reason } : {}), marked, events, skipped, cut, liveness: lv(state.status), squadLog: raw.map(officeLog).filter((l): l is OfficeLog => l !== undefined).slice(-SQUAD_LOG_MAX) };
   };
 
   /** Rebuild what the stamps say changed; returns the new composite key. */

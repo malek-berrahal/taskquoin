@@ -291,6 +291,7 @@
   "dashboard.frame.key.approvals": "อนุมัติ",
   "dashboard.frame.key.help": "ช่วยเหลือ",
   "dashboard.frame.key.quit": "ออก",
+  "dashboard.frame.key.squad": "ทีม",
   "dashboard.frame.noRuns": "ยังไม่มีรัน: เริ่มด้วย taskquoin run",
   "dashboard.frame.waitingSince": "{gate} รออยู่ตั้งแต่ {time}",
   "dashboard.frame.approveHint": "/approve {gate} หรือ taskquoin approve",

@@ -81,6 +81,19 @@ export const en = {
   'squad.clean.running': 'Clean room: running your tests…',
   'squad.clean.green': 'Clean room: tests green ✔',
   'squad.clean.red': 'Clean room: tests red ✖',
+  'squad.tagline': 'Secure AI Coding Control for Developers',
+  'squad.row.model': 'Model',
+  'squad.row.state': 'State',
+  'squad.row.time': 'Time',
+  'squad.row.output': 'Output',
+  'squad.row.file': 'File',
+  'squad.row.target': 'Target',
+  'squad.step': 'Step {index}/{total}',
+  'squad.noRun': 'no run yet',
+  'squad.log.started': '{doing} · {who}',
+  'squad.log.finished': 'done in {time}',
+  'squad.log.failed': 'failed: {status}',
+  'dashboard.frame.key.squad': 'squad',
   'console.noCommand': 'Nothing starts without a command: type /run <request> to start a run, or /help.',
   'console.noRun': 'no run selected: /run <request> or /use <run>',
   'console.usage.run': 'usage: /run <request>',
@@ -548,6 +561,6 @@ export const ENGLISH_ONLY = ['cli.opencode.notConnected', 'cli.opencode.unmeasur
 /** The banner's brand (tagline, slogan, squad role names, READY / NOT READY): English in every language (owner's
  * decision), absent from every locale. The notes after a status (accepted risk, why not ready) stay translated. */
 export const BRAND = [
-  'console.banner.tagline', 'console.role.planner', 'console.role.implementer',
+  'console.banner.tagline', 'squad.tagline', 'console.role.planner', 'console.role.implementer',
   'console.role.challenger', 'console.role.security', 'console.role.tester', 'console.banner.ready', 'console.banner.notReady',
 ] as const;

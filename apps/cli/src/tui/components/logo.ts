@@ -4,7 +4,7 @@
  * brand colour; the Q's tail (its bottom-right cell) is orange — the human in the loop.
  */
 import type { Caps } from '../caps.ts';
-import { paint, type Token } from '../tokens.ts';
+import { brandMark, paint, type Token } from '../tokens.ts';
 import { displayWidth } from '../../i18n/width.ts';
 import { t } from '../../i18n/index.ts';
 
@@ -44,15 +44,15 @@ function wordmarkRow(r: 0 | 1): Seg[] {
   return segs;
 }
 
-/** The brand on one line: Minimal mode, no colour, plain mode. `▙` in mint when there is colour (`#` without UTF-8). */
+/** The brand on one line: Minimal mode, no colour, plain mode. The small brand mark (tokens.ts brandMark), then the version. */
 export function brandLine(caps: Caps, version: string): string {
-  return `${paint('mint', caps.charset === 'utf8' ? '▙' : '#', caps)} taskquoin ${version}`;
+  return `${brandMark(caps)} ${version}`;
 }
 
 /**
  * The logo as lines. Full and Compact (with colour, UTF-8, 70+ columns): the 4-row mark, the 2-row wordmark, the
  * version right-aligned on row 1; rows 3 and 4 carry `side` (already painted and cut to fit by the caller), by default
- * the tagline and the promise. Otherwise one line: `▙ taskquoin <version>`.
+ * the tagline and the promise. Otherwise one line: `●●● Taskquoin <version>` (`Taskquoin <version>` without colour).
  */
 export function renderLogo(caps: Caps, version: string, side?: readonly [string, string]): string[] {
   if (homeMode(caps) === 'minimal') return [brandLine(caps, version)];

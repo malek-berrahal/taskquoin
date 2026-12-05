@@ -291,6 +291,7 @@
   "dashboard.frame.key.approvals": "核准",
   "dashboard.frame.key.help": "說明",
   "dashboard.frame.key.quit": "離開",
+  "dashboard.frame.key.squad": "小隊",
   "dashboard.frame.noRuns": "還沒有執行：用 taskquoin run 啟動一個",
   "dashboard.frame.waitingSince": "{gate} 自 {time} 起等待",
   "dashboard.frame.approveHint": "/approve {gate} 或 taskquoin approve",

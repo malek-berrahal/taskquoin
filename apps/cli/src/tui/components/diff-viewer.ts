@@ -11,7 +11,7 @@ import { displayWidth } from '../../i18n/width.ts';
 import type { Caps } from '../caps.ts';
 import type { Key, KeyChunk } from '../keys.ts';
 import { cutNeutral, neutralize, type Neutral } from '../neutral.ts';
-import { bold, ellipsis, glyph, lineBg, mark, paint } from '../tokens.ts';
+import { bold, brandDots, ellipsis, glyph, lineBg, mark, paint } from '../tokens.ts';
 import { clip, cut, expandTabs, pad } from '../text.ts';
 import { renderFooter } from './status-bar.ts';
 import { panel } from './panel.ts';
@@ -409,7 +409,7 @@ function lineRows(v: ViewerState, doc: Doc, caps: Caps, rows: number, width: num
 
 function header(v: ViewerState, caps: Caps): string {
   const cols = caps.columns;
-  const lead = ` ${caps.charset === 'utf8' ? '▙' : '#'} `;
+  const lead = brandDots(caps) === '' ? ' ' : ` ${brandDots(caps)} `;
   const a = v.docs.reduce((x, d) => x + d.added, 0), r = v.docs.reduce((x, d) => x + d.removed, 0);
   const right = [tn('dashboard.viewer.filesCount', v.docs.length), counts(a, r, caps)].filter((x) => x !== '').join(' ');
   let room = Math.max(0, cols - displayWidth(lead) - displayWidth(right) - 1);
@@ -423,7 +423,7 @@ function header(v: ViewerState, caps: Caps): string {
     const shown = cut(tx(word, caps), room - displayWidth(sep(caps)), ellipsis(caps));
     bind = sep(caps) + paint(v.binding.current ? 'green' : 'red', shown, caps);
   }
-  const left = paint('mint', lead, caps) + bold(title, caps) + bind;
+  const left = lead + bold(title, caps) + bind;
   const used = displayWidth(lead) + displayWidth(title) + displayWidth(bind);
   return left + ' '.repeat(Math.max(1, cols - used - displayWidth(right))) + paint('muted', right, caps);
 }

@@ -435,8 +435,14 @@ async function cmdConsole(offline: boolean): Promise<number> {
   };
   // A run in the console reports its progress as it goes: one line per event, before the gate report.
   // The squad at work (mascots, live diff, clean room) below the run's lines while an agent may run (TERM=dumb: none).
-  const team = liveSquad({ ids: [...new Set(['planner', 'implementer', ...workflowOf(c.cfg).challengers, ...workflowOf(c.cfg).reviewers])].filter(id => c.cfg.agents[id]),
-    caps: c.caps!, root: c.root, out: process.stdout as never, err: process.stderr as never });
+  // With room it is the squad's office (header, status boxes, desks, cards, the step, the last events): the same view as the Dashboard's `s`.
+  const squadIds = [...new Set(['planner', 'implementer', ...workflowOf(c.cfg).challengers, ...workflowOf(c.cfg).reviewers])].filter(id => c.cfg.agents[id]);
+  const squadHome = process.env.HOME ?? homedir();
+  const team = liveSquad({ ids: squadIds, caps: c.caps!, root: c.root, out: process.stdout as never, err: process.stderr as never,
+    context: { version: LAYOUT.version, where: c.root === squadHome ? '~' : c.root.startsWith(squadHome + '/') ? '~' + c.root.slice(squadHome.length) : c.root,
+      agents: Object.fromEntries(squadIds.map(id => [id, { runtime: c.cfg.agents[id].runtime, ...(c.cfg.agents[id].model ? { model: c.cfg.agents[id].model } : {}) }])) },
+    branch: (runId) => loadRunState<RunState>(c.store, runId)?.branch, history: (runId) => readEvents(c.store, runId).events });
+  const shortRun = (r: string): string => r.split('-').at(-1) || r;
   c.onEvent = (e) => { team.event(e as Record<string, unknown>); const line = timelineLine(e, c.caps!); if (line !== undefined) out(line); };
   // The menu and the colours of the error lines follow the caps (AC-2): nothing drawn with TERM=dumb, in a pipe or plain mode.
   const surface = consoleSurface(c.caps!, !!process.stderr.isTTY);
@@ -475,9 +481,10 @@ async function cmdConsole(offline: boolean): Promise<number> {
     return f();
   };
   const cmds: ConsoleCommands = {
-    run: async (r) => { let runId: string | undefined; const code = await team.during(() => guard(() => cmdRun(c, git, r, (id) => { runId = id; }))); return { code, ...(runId ? { runId } : {}) }; },
+    run: async (r) => { let runId: string | undefined; const code = await team.during(() => guard(() => cmdRun(c, git, r, (id) => { runId = id; })), { command: `taskquoin run "${r.split('\n')[0]}"` }); return { code, ...(runId ? { runId } : {}) }; },
     status: (r) => guard(() => cmdStatus(c, r)), show: (r, a) => guard(() => cmdShow(c, r, a)),
-    approve: (r, g, e, as) => team.during(() => guard(() => cmdApprove(c, git, r, g, e, as))), resume: (r) => team.during(() => guard(() => cmdResume(c, git, r))),
+    approve: (r, g, e, as) => team.during(() => guard(() => cmdApprove(c, git, r, g, e, as)), { command: `taskquoin approve ${shortRun(r)} ${g}`, runId: r }),
+    resume: (r) => team.during(() => guard(() => cmdResume(c, git, r)), { command: `taskquoin resume ${shortRun(r)}`, runId: r }),
     dashboard: (r) => guard(() => withTerminalReleased({ rl, stdin: process.stdin, signals: process }, () => runInherit(process.execPath, [SELF, 'dashboard', ...(r ? [r] : [])], c.root))),
     doctor: () => guard(() => cmdDoctor()), skills: () => guard(() => cmdSkills(c.store, 'list', undefined, {}, out, err)),
     agents: () => guard(() => {
