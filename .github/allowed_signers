@@ -1,3 +1,4 @@
 # SSH public keys allowed to sign release tags — read from main by .github/workflows/release.yml (git verify-tag).
 # One line per key:   maintainer namespaces="git" ssh-ed25519 AAAA…
 # No key listed: every release is refused.
+maintainer namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILsliu2zaGwf6xFPSF/GDS+9CF3v3CKpzjag7FS7CW/x
