@@ -86,6 +86,13 @@ clean room, and requires a **conclusive failure**.
 
 - Files count as tests when their path says so: `**/*.test.*`, `**/*.spec.*`, `**/*_test.go`, `**/*_test.py`,
   `**/test_*.py`, and anything under `test/`, `tests/` or `__tests__/`.
+- The files that decide **how** the tests run ride with them in the red tree: `package.json`, `.npmrc`, `.yarnrc*`,
+  `bunfig.toml`, `deno.json`, the jest / vitest / mocha / ava / karma / playwright configurations, `conftest.py`,
+  `pytest.ini`, `tox.ini`, `setup.cfg`, `pyproject.toml`, `noxfile.py`, `pom.xml`, the Gradle files, `phpunit.xml*`,
+  `composer.json` and `Makefile`. A change that makes the suite pass whatever the code (`"test": "exit 0"`,
+  `script-shell=true`, a skip pattern) then passes without the production change too, and the proof refuses it.
+  A change that touches only tests and test configuration stops as `needs-human`: nothing shows that the tests still
+  test anything.
 - **They failed**: RED is proven. The commit gets `RED-Proof: proven (attempt N)`.
 - **They passed**: the tests do not depend on the change, so they do not test it. The Developer reworks, with the
   `red-N` log as feedback.
@@ -94,6 +101,15 @@ clean room, and requires a **conclusive failure**.
 - **Only test files changed**: there is no production change to demonstrate; the proof is skipped and the commit says
   `RED-Proof: not applicable (only files classified as tests changed)`. The reviewers are told to check that none of
   those files is production code.
+
+### Gate signals
+
+Some ways of making a gate pass without doing the work cannot be seen by the RED proof: a test focused or skipped
+(`.only`, `.skip`, `xit`, `@pytest.mark.skip`, `t.Skip()`, `@Disabled`...), an existing test file deleted, a process
+exit, replaced assertions, or code that checks whether it runs under test (`NODE_ENV === 'test'`, `JEST_WORKER_ID`,
+`PYTEST_CURRENT_TEST`...). Taskquoin scans the added lines of the reviewed diff for them and writes `signals-N`: the
+reviewers receive it with the RED proof, and the approval report lists it. They are signals, not verdicts: nothing is
+blocked, you and the reviewers decide.
 
 New production files do not exist in the red tree, so an import error for a file the change adds is the expected
 failure for new code; the reviewers are told that any other missing file is no proof.
@@ -148,6 +164,7 @@ change`: the `feature-governed` workflow is built for behaviour changes. Commit 
 | `diff-N` | the exact diff of the candidate tree. This is what you approve. |
 | `verify-N` | the test command, the clean-room header, `status=… exit=…` and the full output, run by Taskquoin |
 | `red-N` | `TASKQUOIN RED PROOF` header, `RESULT: they failed as required (RED proven)` (or why not), and the log |
+| `signals-N` | the [gate signals](#gate-signals) found in the reviewed diff, when there are any |
 | `review-N` | the reviewers' answers and their `VERDICT` |
 | `ignored-N` | ignored files created (`+`), changed (`~`) or removed (`-`) in your working directory since the run began. Present only when there are some. |
 
