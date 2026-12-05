@@ -11,13 +11,13 @@
 <rect x="27.6" y="54" width="5.2" height="10.4" fill="#5ef2c2"/>
 <rect x="32.4" y="54" width="5.2" height="10.4" fill="#5ef2c2"/>
 <text x="46.8 56.4 66 75.6 85.2 94.8 104.4 114 123.6" y="59" fill="#9aa5ce">taskquoin</text>
-<text x="142.8 152.4 162 171.6 181.2 190.8 200.4 210 219.6" y="59" fill="#9aa5ce">2026.12.0</text>
+<text x="142.8 152.4 162 171.6 181.2 190.8 200.4 210 219.6" y="59" fill="#9aa5ce">2026.12.1</text>
 <text x="238.8" y="59" fill="#5f6a99">│</text>
 <text x="258 267.6 277.2 286.8 296.4 306" y="59" fill="#c0caf5">~/calc</text>
 <text x="325.2 334.8 344.4 354" y="59" fill="#9aa5ce">main</text>
 <text x="373.2" y="59" fill="#5f6a99">│</text>
 <text x="392.4 402 411.6" y="59" fill="#c0caf5">run</text>
-<text x="430.8 440.4 450 459.6 469.2 478.8" y="59" fill="#c0caf5">f2afe3</text>
+<text x="430.8 440.4 450 459.6 469.2 478.8" y="59" fill="#c0caf5">493687</text>
 <text x="498" y="59" fill="#ff9e64">◆</text>
 <text x="517.2 526.8 536.4 546" y="59" fill="#ff9e64">vous</text>
 <text x="565.2 574.8 584.4 594 603.6 613.2" y="59" fill="#ff9e64">attend</text>
@@ -43,7 +43,7 @@
 <text x="286.8 296.4" y="119" fill="#c0caf5" font-weight="bold">du</text>
 <text x="315.6 325.2 334.8 344.4 354 363.6" y="119" fill="#c0caf5" font-weight="bold">commit</text>
 <text x="392.4 402 411.6" y="119" fill="#c0caf5">run</text>
-<text x="430.8 440.4 450 459.6 469.2 478.8" y="119" fill="#c0caf5">f2afe3</text>
+<text x="430.8 440.4 450 459.6 469.2 478.8" y="119" fill="#c0caf5">493687</text>
 <text x="498" y="119" fill="#c0caf5">—</text>
 <text x="517.2 526.8 536.4 546" y="119" fill="#c0caf5">"Add</text>
 <text x="565.2" y="119" fill="#c0caf5">a</text>
@@ -128,10 +128,10 @@
 <text x="411.6 421.2 430.8 440.4" y="339" fill="#c0caf5">vous</text>
 <text x="459.6 469.2 478.8 488.4 498 507.6" y="339" fill="#c0caf5">attend</text>
 <text x="526.8 536.4 546 555.6 565.2 574.8" y="339" fill="#c0caf5">depuis</text>
-<text x="594 603.6 613.2 622.8 632.4 642 651.6 661.2" y="339" fill="#c0caf5">19:46:44</text>
+<text x="594 603.6 613.2 622.8 632.4 642 651.6 661.2" y="339" fill="#c0caf5">20:17:09</text>
 <text x="680.4" y="339" fill="#c0caf5">·</text>
 <text x="699.6 709.2 718.8 728.4" y="339" fill="#c0caf5">relu</text>
-<text x="747.6 757.2 766.8 776.4 786 795.6 805.2 814.8" y="339" fill="#c0caf5">19:46:46</text>
+<text x="747.6 757.2 766.8 776.4 786 795.6 805.2 814.8" y="339" fill="#c0caf5">20:17:10</text>
 <text x="834" y="339" fill="#9ece6a">✔</text>
 <text x="853.2 862.8 872.4 882 891.6 901.2 910.8 920.4" y="339" fill="#9ece6a">inchangé</text>
 <text x="1064.4" y="339" fill="#5ef2c2">│</text>

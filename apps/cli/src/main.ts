@@ -385,9 +385,10 @@ async function cmdConsole(offline: boolean): Promise<number> {
   };
   // A run in the console reports its progress as it goes: one line per event, before the gate report.
   c.onEvent = (e) => { const line = timelineLine(e, c.caps!); if (line !== undefined) out(line); };
-  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: tty, ...(tty ? { completer, history: loadHistory(c.store).reverse(), historySize: 500 } : {}) });
   // The menu and the colours of the error lines follow the caps (AC-2): nothing drawn with TERM=dumb, in a pipe or plain mode.
   const surface = consoleSurface(c.caps!, !!process.stderr.isTTY);
+  // readline's own line editing moves the cursor (CSI G/J): only where the caps allow cursor control (AC-2, PTY test).
+  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: tty && c.caps!.cursor, ...(tty ? { completer, history: loadHistory(c.store).reverse(), historySize: 500 } : {}) });
   rl.on('SIGINT', () => out('\n' + t('cli.console.sigint')));
   // History keeps `/` commands only: readline's in-memory copy drops names and hashes, the file never gets them.
   if (tty) rl.on('line', (l) => { scrubReadlineHistory(rl as unknown as { history?: string[] }, l); appendHistory(c.store, l); });

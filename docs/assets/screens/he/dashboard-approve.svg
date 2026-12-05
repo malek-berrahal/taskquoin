@@ -11,13 +11,13 @@
 <rect x="27.6" y="54" width="5.2" height="10.4" fill="#5ef2c2"/>
 <rect x="32.4" y="54" width="5.2" height="10.4" fill="#5ef2c2"/>
 <text x="46.8 56.4 66 75.6 85.2 94.8 104.4 114 123.6" y="59" fill="#9aa5ce">taskquoin</text>
-<text x="142.8 152.4 162 171.6 181.2 190.8 200.4 210 219.6" y="59" fill="#9aa5ce">2026.12.0</text>
+<text x="142.8 152.4 162 171.6 181.2 190.8 200.4 210 219.6" y="59" fill="#9aa5ce">2026.12.1</text>
 <text x="238.8" y="59" fill="#5f6a99">│</text>
 <text x="258 267.6 277.2 286.8 296.4 306" y="59" fill="#c0caf5">~/calc</text>
 <text x="325.2 334.8 344.4 354" y="59" fill="#9aa5ce">main</text>
 <text x="373.2" y="59" fill="#5f6a99">│</text>
 <text x="392.4 402 411.6 421.2" y="59" fill="#c0caf5">ריצה</text>
-<text x="440.4 450 459.6 469.2 478.8 488.4" y="59" fill="#c0caf5">3c047f</text>
+<text x="440.4 450 459.6 469.2 478.8 488.4" y="59" fill="#c0caf5">eb4c46</text>
 <text x="507.6" y="59" fill="#ff9e64">◆</text>
 <text x="526.8 536.4 546 555.6 565.2" y="59" fill="#ff9e64">ממתין</text>
 <text x="584.4 594" y="59" fill="#ff9e64">לך</text>
@@ -41,7 +41,7 @@
 <text x="171.6 181.2 190.8 200.4 210" y="119" fill="#c0caf5" font-weight="bold">אישור</text>
 <text x="229.2 238.8 248.4 258 267.6 277.2 286.8 296.4" y="119" fill="#c0caf5" font-weight="bold">ה-commit</text>
 <text x="325.2 334.8 344.4" y="119" fill="#c0caf5">run</text>
-<text x="363.6 373.2 382.8 392.4 402 411.6" y="119" fill="#c0caf5">3c047f</text>
+<text x="363.6 373.2 382.8 392.4 402 411.6" y="119" fill="#c0caf5">eb4c46</text>
 <text x="430.8" y="119" fill="#c0caf5">—</text>
 <text x="450 459.6 469.2 478.8" y="119" fill="#c0caf5">"Add</text>
 <text x="498" y="119" fill="#c0caf5">a</text>
@@ -122,11 +122,11 @@
 <text x="344.4 354 363.6 373.2 382.8" y="339" fill="#c0caf5">ממתין</text>
 <text x="402 411.6" y="339" fill="#c0caf5">לך</text>
 <text x="430.8 440.4 450" y="339" fill="#c0caf5">מאז</text>
-<text x="469.2 478.8 488.4 498 507.6 517.2 526.8 536.4" y="339" fill="#c0caf5">19:48:54</text>
+<text x="469.2 478.8 488.4 498 507.6 517.2 526.8 536.4" y="339" fill="#c0caf5">20:19:08</text>
 <text x="555.6" y="339" fill="#c0caf5">·</text>
 <text x="574.8 584.4 594 603.6" y="339" fill="#c0caf5">נקרא</text>
 <text x="622.8 632.4 642" y="339" fill="#c0caf5">שוב</text>
-<text x="661.2 670.8 680.4 690 699.6 709.2 718.8 728.4" y="339" fill="#c0caf5">19:48:55</text>
+<text x="661.2 670.8 680.4 690 699.6 709.2 718.8 728.4" y="339" fill="#c0caf5">20:19:09</text>
 <text x="747.6" y="339" fill="#9ece6a">✔</text>
 <text x="766.8 776.4 786" y="339" fill="#9ece6a">ללא</text>
 <text x="805.2 814.8 824.4 834 843.6" y="339" fill="#9ece6a">שינוי</text>

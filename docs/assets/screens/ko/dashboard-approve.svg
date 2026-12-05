@@ -11,13 +11,13 @@
 <rect x="27.6" y="54" width="5.2" height="10.4" fill="#5ef2c2"/>
 <rect x="32.4" y="54" width="5.2" height="10.4" fill="#5ef2c2"/>
 <text x="46.8 56.4 66 75.6 85.2 94.8 104.4 114 123.6" y="59" fill="#9aa5ce">taskquoin</text>
-<text x="142.8 152.4 162 171.6 181.2 190.8 200.4 210 219.6" y="59" fill="#9aa5ce">2026.12.0</text>
+<text x="142.8 152.4 162 171.6 181.2 190.8 200.4 210 219.6" y="59" fill="#9aa5ce">2026.12.1</text>
 <text x="238.8" y="59" fill="#5f6a99">│</text>
 <text x="258 267.6 277.2 286.8 296.4 306" y="59" fill="#c0caf5">~/calc</text>
 <text x="325.2 334.8 344.4 354" y="59" fill="#9aa5ce">main</text>
 <text x="373.2" y="59" fill="#5f6a99">│</text>
 <text x="392.4 411.6" y="59" fill="#c0caf5">실행</text>
-<text x="440.4 450 459.6 469.2 478.8 488.4" y="59" fill="#c0caf5">678f13</text>
+<text x="440.4 450 459.6 469.2 478.8 488.4" y="59" fill="#c0caf5">7f55c8</text>
 <text x="507.6" y="59" fill="#ff9e64">◆</text>
 <text x="526.8 546 565.2" y="59" fill="#ff9e64">사용자</text>
 <text x="594 613.2" y="59" fill="#ff9e64">대기</text>
@@ -42,7 +42,7 @@
 <text x="171.6 181.2 190.8 200.4 210 219.6" y="119" fill="#c0caf5" font-weight="bold">commit</text>
 <text x="238.8 258" y="119" fill="#c0caf5" font-weight="bold">승인</text>
 <text x="296.4 306 315.6" y="119" fill="#c0caf5">run</text>
-<text x="334.8 344.4 354 363.6 373.2 382.8" y="119" fill="#c0caf5">678f13</text>
+<text x="334.8 344.4 354 363.6 373.2 382.8" y="119" fill="#c0caf5">7f55c8</text>
 <text x="402" y="119" fill="#c0caf5">—</text>
 <text x="421.2 430.8 440.4 450" y="119" fill="#c0caf5">"Add</text>
 <text x="469.2" y="119" fill="#c0caf5">a</text>
@@ -119,12 +119,12 @@
 <text x="114" y="339" fill="#5ef2c2">│</text>
 <text x="171.6 190.8" y="339" fill="#9aa5ce">상태</text>
 <text x="363.6" y="339" fill="#ff9e64">◆</text>
-<text x="382.8 392.4 402 411.6 421.2 430.8 440.4 450 459.6 478.8" y="339" fill="#c0caf5">19:50:15부터</text>
+<text x="382.8 392.4 402 411.6 421.2 430.8 440.4 450 459.6 478.8" y="339" fill="#c0caf5">20:20:24부터</text>
 <text x="507.6 526.8 546" y="339" fill="#c0caf5">사용자</text>
 <text x="574.8 594" y="339" fill="#c0caf5">대기</text>
 <text x="622.8" y="339" fill="#c0caf5">중</text>
 <text x="651.6" y="339" fill="#c0caf5">·</text>
-<text x="670.8 680.4 690 699.6 709.2 718.8 728.4 738 747.6" y="339" fill="#c0caf5">19:50:16에</text>
+<text x="670.8 680.4 690 699.6 709.2 718.8 728.4 738 747.6" y="339" fill="#c0caf5">20:20:25에</text>
 <text x="776.4 795.6" y="339" fill="#c0caf5">다시</text>
 <text x="824.4 843.6" y="339" fill="#c0caf5">읽음</text>
 <text x="872.4" y="339" fill="#9ece6a">✔</text>

@@ -11,13 +11,13 @@
 <rect x="27.6" y="54" width="5.2" height="10.4" fill="#5ef2c2"/>
 <rect x="32.4" y="54" width="5.2" height="10.4" fill="#5ef2c2"/>
 <text x="46.8 56.4 66 75.6 85.2 94.8 104.4 114 123.6" y="59" fill="#9aa5ce">taskquoin</text>
-<text x="142.8 152.4 162 171.6 181.2 190.8 200.4 210 219.6" y="59" fill="#9aa5ce">2026.12.0</text>
+<text x="142.8 152.4 162 171.6 181.2 190.8 200.4 210 219.6" y="59" fill="#9aa5ce">2026.12.1</text>
 <text x="238.8" y="59" fill="#5f6a99">│</text>
 <text x="258 267.6 277.2 286.8 296.4 306" y="59" fill="#c0caf5">~/calc</text>
 <text x="325.2 334.8 344.4 354" y="59" fill="#9aa5ce">main</text>
 <text x="373.2" y="59" fill="#5f6a99">│</text>
 <text x="392.4 402 411.6" y="59" fill="#c0caf5">run</text>
-<text x="430.8 440.4 450 459.6 469.2 478.8" y="59" fill="#c0caf5">846191</text>
+<text x="430.8 440.4 450 459.6 469.2 478.8" y="59" fill="#c0caf5">029b4e</text>
 <text x="498" y="59" fill="#ff9e64">◆</text>
 <text x="517.2 526.8 536.4 546 555.6" y="59" fill="#ff9e64">czeka</text>
 <text x="574.8 584.4" y="59" fill="#ff9e64">na</text>
@@ -42,7 +42,7 @@
 <text x="171.6 181.2 190.8 200.4 210 219.6 229.2 238.8 248.4 258 267.6 277.2 286.8" y="119" fill="#c0caf5" font-weight="bold">Zatwierdzenie</text>
 <text x="306 315.6 325.2 334.8 344.4 354 363.6" y="119" fill="#c0caf5" font-weight="bold">commita</text>
 <text x="392.4 402 411.6" y="119" fill="#c0caf5">run</text>
-<text x="430.8 440.4 450 459.6 469.2 478.8" y="119" fill="#c0caf5">846191</text>
+<text x="430.8 440.4 450 459.6 469.2 478.8" y="119" fill="#c0caf5">029b4e</text>
 <text x="498" y="119" fill="#c0caf5">—</text>
 <text x="517.2 526.8 536.4 546" y="119" fill="#c0caf5">"Add</text>
 <text x="565.2" y="119" fill="#c0caf5">a</text>
@@ -126,11 +126,11 @@
 <text x="488.4 498" y="339" fill="#c0caf5">na</text>
 <text x="517.2 526.8 536.4 546 555.6 565.2" y="339" fill="#c0caf5">Ciebie</text>
 <text x="584.4 594" y="339" fill="#c0caf5">od</text>
-<text x="613.2 622.8 632.4 642 651.6 661.2 670.8 680.4" y="339" fill="#c0caf5">19:47:52</text>
+<text x="613.2 622.8 632.4 642 651.6 661.2 670.8 680.4" y="339" fill="#c0caf5">20:18:10</text>
 <text x="699.6" y="339" fill="#c0caf5">·</text>
 <text x="718.8 728.4 738 747.6 757.2 766.8 776.4 786 795.6" y="339" fill="#c0caf5">odczytano</text>
 <text x="814.8 824.4 834 843.6 853.2 862.8 872.4 882" y="339" fill="#c0caf5">ponownie</text>
-<text x="901.2 910.8 920.4 930 939.6 949.2 958.8 968.4" y="339" fill="#c0caf5">19:47:53</text>
+<text x="901.2 910.8 920.4 930 939.6 949.2 958.8 968.4" y="339" fill="#c0caf5">20:18:11</text>
 <text x="987.6" y="339" fill="#9ece6a">✔</text>
 <text x="1006.8 1016.4 1026" y="339" fill="#9ece6a">bez</text>
 <text x="1045.2" y="339" fill="#9ece6a">…</text>

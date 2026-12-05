@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026.12.1 — 2026-12-05
+
+### Added
+- **Console hardening tested in a real terminal (R5)**: a PTY harness, an adversarial corpus over every console and Dashboard output, and a 10 000-event performance test.
+- **Install from npm**: `npm install -g taskquoin` (signed release, npm provenance) in the README and the installation guide.
+
+### Fixed
+- Under `TERM=dumb`, the console wrote cursor moves (CSI G/J) around every prompt: readline now edits the line only where the cursor may move.
+
 ## 2026.12.0 — 2026-12-05
 
 ### Added
