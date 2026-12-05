@@ -363,11 +363,13 @@ function report(c: CliContext, s: RunState) {
     const att = s.attempts;
     const ignored = (s.artifacts[`ignored-${att}`] ? t('workflow.report.ignoredNote', { n: att }) : '') + (s.artifacts[`signals-${att}`] ? `, signals-${att}` : ''); // i18n-ok: artifact id
     const what = gate === 'plan' ? t('workflow.report.planArtifacts') : t('workflow.report.diffArtifacts', { n: att, ignored });
-    c.out(`  ${labels[0]}taskquoin show ${n(s.runId)} ${what}`); // i18n-ok: command line to type
-    c.out(`  ${labels[1]}${t('workflow.report.approveCmd', { run: n(s.runId), gate, hash: p.binding.slice(0, 12) })}`);
+    // In the console the commands to type are the console's own (/show, /approve: it asks the name and the hash).
+    const inConsole = !!c.onEvent;
+    c.out(`  ${labels[0]}${inConsole ? `/show ${what}` : `taskquoin show ${n(s.runId)} ${what}`}`); // i18n-ok: command line to type
+    c.out(`  ${labels[1]}${inConsole ? `/approve ${gate}` : t('workflow.report.approveCmd', { run: n(s.runId), gate, hash: p.binding.slice(0, 12) })}`); // i18n-ok: command to type
     c.out(`  ${' '.repeat(width)}${gate === 'plan' ? t('workflow.report.bindingPlan', { hash: p.binding }) : t('workflow.report.bindingTree', { hash: p.binding })}`);
   }
-  if (s.status === 'interrupted') c.out(`  ${labels[2]}taskquoin resume ${n(s.runId)}`); // i18n-ok: command line to type
+  if (s.status === 'interrupted') c.out(`  ${labels[2]}${c.onEvent ? '/resume' : `taskquoin resume ${n(s.runId)}`}`); // i18n-ok: command line to type
   if (s.status === 'completed') c.out(t('workflow.report.committed', { commit: n(s.commit ?? ''), branch: n(s.branch ?? '') }));
 }
 const exitFor = (s: RunState) => (s.status === 'completed' || s.status === 'waiting-approval' ? 0 : 1);

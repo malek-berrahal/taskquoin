@@ -4,7 +4,7 @@
  * Exit codes: 0 ok · 1 refused / failed check · 2 usage error.
  */
 import { createHash } from 'node:crypto';
-import { accessSync, constants, existsSync, lstatSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -115,10 +115,11 @@ function gate(cfg: TaskquoinConfig, h: HostReport, agentId: string, store: RepoS
   return g;
 }
 
-async function cmdInit(): Promise<number> {
+async function cmdInit(yes = false): Promise<number> {
   const h = await host(); const root = requireRepo(h);
   const p = join(root, CONFIG);
-  if (existsSync(p)) { err(t('cli.init.exists', { config: CONFIG })); return 1; }
+  // An existing config is never overwritten, but the onboarding still runs (a repository initialised before it existed).
+  if (existsSync(p)) { err(t('cli.init.exists', { config: CONFIG })); await onboard(h, root, yes); return 1; }
   const stack = detectStack(root);
   const tools = { claude: !!h.runtimes.claude, codex: !!h.runtimes.codex, opencode: !!h.runtimes.opencode };
   const cfg0 = defaultConfig(stack, tools);
@@ -140,8 +141,53 @@ async function cmdInit(): Promise<number> {
   else if (!tools.codex) out(t('cli.init.claudeOnly'));
   // OpenCode has no commands (the parser refuses shell.run for it): Taskquoin runs the tests with verify.command alone.
   if (stack === 'unknown') out(cfg0.agents.implementer?.runtime === 'opencode' ? t('cli.init.unknownStackOpencode', { config: CONFIG }) : t('cli.init.unknownStack', { config: CONFIG }));
+  await onboard(h, root, yes);
   out(t('cli.init.next'));
   return 0;
+}
+
+/**
+ * First-run onboarding (2026-12, Sylius): editor folders never block a run (local git exclude, the project's .gitignore
+ * untouched); in a terminal, taskquoin.yaml is committed and Codex's unmeasured connector.write accepted only on a yes.
+ */
+const EDITOR_EXCLUDES = ['.idea/', '*.iml', '.vscode/', '.history/', '.cursor/', '.zed/', '.fleet/', '.settings/', '.project', '.classpath', 'nbproject/',
+  '*.sublime-project', '*.sublime-workspace', '*.swp', '*.swo', '*~', '.#*', '.DS_Store', 'Thumbs.db', 'desktop.ini'];
+async function onboard(h: Awaited<ReturnType<typeof host>>, root: string, yes: boolean): Promise<void> {
+  const git = (...a: string[]) => { const r = spawnSync('git', ['-C', root, ...a], { encoding: 'utf8' }); return { status: r.status, stdout: r.stdout ?? '' }; };
+  const xp = git('rev-parse', '--git-path', 'info/exclude'); // git missing from PATH: nothing to onboard here
+  if (xp.status !== 0) return;
+  const exclude = join(root, xp.stdout.trim());
+  const before = existsSync(exclude) ? readFileSync(exclude, 'utf8') : '';
+  if (!before.includes('# taskquoin init')) {
+    mkdirSync(dirname(exclude), { recursive: true });
+    writeFileSync(exclude, `${before}${before && !before.endsWith('\n') ? '\n' : ''}# taskquoin init: editor folders stay out of runs (local only)\n${EDITOR_EXCLUDES.join('\n')}\n`);
+    out(t('cli.init.excluded', { list: EDITOR_EXCLUDES.join(' ') }));
+  }
+  // A terminal asks; --yes (scripts, IDE tasks, other terminals) does it all; otherwise the exact commands are printed.
+  const tty = !!process.stdin.isTTY && !!process.stdout.isTTY;
+  const rl = tty && !yes ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
+  const ask = (q: string) => (rl ? new Promise<string>(r => rl.question(q, a => r(a.trim()))) : Promise.resolve(''));
+  const REASON = 'Codex reviews read-only; no connector configured (accepted at taskquoin init)';
+  try {
+    if (git('status', '--porcelain', '--', CONFIG).stdout.trim()) { // untracked or modified: a run needs a clean tree
+      if (yes || (rl && !/^[nN]/.test(await ask(t('cli.init.askCommit', { config: CONFIG }))))) {
+        if (git('add', '--', CONFIG).status === 0 && git('commit', '-q', '-m', 'taskquoin init', '--', CONFIG).status === 0) out(t('cli.init.committed', { config: CONFIG }));
+        else err(t('cli.init.commitFailed', { config: CONFIG }));
+      } else out(t('cli.init.commitHint', { config: CONFIG }));
+    }
+    let cfg: TaskquoinConfig; try { cfg = parseConfig(readFileSync(join(root, CONFIG), 'utf8')); } catch { return; } // incomplete (e.g. verify.command to fill): doctor and run say why
+    const name0 = git('config', 'user.name').stdout.trim();
+    for (const id of Object.keys(cfg.agents).filter(i => cfg.agents[i].runtime === 'codex')) {
+      const f = gate(cfg, h, id).failures;
+      if (f.length !== 1 || f[0].capability !== 'connector.write') continue;
+      const until = new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10);
+      out(t('cli.init.codexRisk', { agent: nz(id) }));
+      const accept = yes || (rl ? /^[yYoO]/.test(await ask(t('cli.init.askRisk'))) : false);
+      const name = accept ? name0 || (await ask(t('cli.init.askName'))) : '';
+      if (accept && name) { await cmdAcceptRisk(id, 'connector.write', { reason: REASON, expires: until, as: name }); continue; }
+      out(t('cli.init.riskHint', { agent: nz(id), until, command: `taskquoin accept-risk ${id} connector.write --reason "${REASON}" --expires ${until} --as "<name>"` })); // i18n-ok: command line to type
+    }
+  } finally { rl?.close(); }
 }
 
 function printGate(id: string, cfg: TaskquoinConfig, g: GateResult & { runtimeFound: boolean }) {
@@ -521,7 +567,7 @@ async function main(): Promise<number> {
   try {
     parsed = parseArgs({ allowPositionals: true, options: { json: { type: 'boolean' }, 'purge-state': { type: 'boolean' },
       reason: { type: 'string' }, expires: { type: 'string' }, as: { type: 'string' }, help: { type: 'boolean', short: 'h' },
-      source: { type: 'string' }, 'accept-findings': { type: 'boolean' }, expect: { type: 'string' }, remove: { type: 'boolean' }, offline: { type: 'boolean' } } });
+      source: { type: 'string' }, 'accept-findings': { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, expect: { type: 'string' }, remove: { type: 'boolean' }, offline: { type: 'boolean' } } });
   } catch (e) { err(`taskquoin: ${nz((e as Error).message)}\n${help()}`); return 2; } // i18n-ok: node's parseArgs message (usage errors exit 2, Codex R4)
   const { positionals, values } = parsed;
   if (values.help) { out(help()); return 0; }
@@ -535,7 +581,7 @@ async function main(): Promise<number> {
   switch (cmd) {
     case 'help': out(help()); return 0;
     case 'version': out(`taskquoin ${LAYOUT.version}`); return 0;
-    case 'init': return cmdInit();
+    case 'init': return cmdInit(!!values.yes);
     case 'doctor': return cmdDoctor();
     case 'upgrade': return (await cmdUpgradeWith(arg, { h: await host(), offline: isOffline(values.offline), ask: askStdin, surface: 'cli' })).code;
     case 'check': return cmdCheck(arg, !!values.json);

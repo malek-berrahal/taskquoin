@@ -4,6 +4,8 @@
 
 ### Added
 - **Console hardening tested in a real terminal (R5)**: a PTY harness, an adversarial corpus over every console and Dashboard output, and a 10 000-event performance test.
+- **`taskquoin init` onboards the repository**: editor and OS folders (`.idea/`, `.vscode/`, `.cursor/`, `*.swp`, `.DS_Store`...) are kept out of runs through `.git/info/exclude` (local, `.gitignore` untouched); in a terminal it offers to commit `taskquoin.yaml` and to accept the Codex reviewer's unmeasured `connector.write` for 90 days in your git name; `--yes` does both without a question (scripts, IDE tasks); otherwise it prints the exact commands. On an existing `taskquoin.yaml` it keeps the file and still onboards.
+- **The console takes the commands you would type outside it**: `taskquoin show <run> plan` typed in the console runs `/show plan` on that run (same for `approve`, `status`, `resume`...), read-only commands work without their slash (`show plan`), and the gate report in the console says `/show plan` and `/approve plan` instead of the CLI lines.
 - **Install from npm**: `npm install -g taskquoin` (signed release, npm provenance) in the README and the installation guide.
 
 ### Fixed

@@ -8,6 +8,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ESC, ptyUnavailable, startPty, visible, liveBytes, type Pty } from './support/pty.ts';
@@ -15,6 +16,9 @@ import { consoleSession } from './support/pty-console.ts';
 import { makeWorld, putRun, stateOf, eventOf, artifactOf, RUN, type World } from './support/pty-world.ts';
 
 const skip = ptyUnavailable();
+// The tour starts a real run: without bubblewrap + socat (CI) the agents are refused before anything runs.
+const sandbox = (() => { try { execFileSync('bwrap', ['--ro-bind', '/', '/', '--unshare-net', '--dev', '/dev', 'true'], { stdio: 'ignore' }); execFileSync('sh', ['-c', 'command -v socat'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+const skipTour = skip || (sandbox ? false : 'bubblewrap + socat required');
 const base = mkdtempSync(join(tmpdir(), 'tq-pty-plain-'));
 const live: Pty[] = [];
 after(() => { for (const p of live) p.dispose(); rmSync(base, { recursive: true, force: true }); });
@@ -46,14 +50,14 @@ async function tour(env: Record<string, string>): Promise<string> {
   return r.out;
 }
 
-test('AC-2: TERM=dumb - the console writes no escape byte at all', { skip }, async () => {
+test('AC-2: TERM=dumb - the console writes no escape byte at all', { skip: skipTour }, async () => {
   const out = await tour({ TERM: 'dumb' });
   const bad = out.replace(/TQPID[^\n]*\n/, '').split(ESC).length - 1;
   assert.equal(bad, 0, `${bad} ESC bytes in ${JSON.stringify(out.slice(0, 300))}`);
   assert.deepEqual(liveBytes(out), []);
 });
 
-test('AC-2: NO_COLOR=1 - the console writes no colour (no SGR)', { skip }, async () => {
+test('AC-2: NO_COLOR=1 - the console writes no colour (no SGR)', { skip: skipTour }, async () => {
   const out = await tour({ TERM: 'xterm-256color', NO_COLOR: '1' });
   assert.ok(!new RegExp(`${ESC}\\[(?!0m)[0-9;:]*m`).test(out), 'no SGR sequence');
   assert.deepEqual(liveBytes(out, { allowColour: false }), []);

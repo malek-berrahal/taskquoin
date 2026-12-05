@@ -272,8 +272,17 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
   for (;;) {
     const line = await io.ask(promptFor(current, current ? cmd.pending(current)?.gate : undefined));
     if (line === undefined) return failed ? 1 : 0;
-    const text = line.trim();
+    let text = line.trim();
     if (!text) continue;
+    // A CLI line typed in the console (`taskquoin show <run> plan`), or a read-only command without its slash, is
+    // run as the console command; a run id right after the command selects that run. /run always needs its slash.
+    const cli = /^taskquoin\s+(\S+)(.*)$/.exec(text) ?? (/^(show|status|runs|use|agents|doctor|skills|help|dashboard)\b(.*)$/.exec(text));
+    if (cli && commandDocs().some(([c]) => c === '/' + cli[1])) {
+      const args = cli[2].trim().split(/\s+/).filter(Boolean).filter((a, i, all) => !a.startsWith('--') && !all[i - 1]?.startsWith('--'));
+      if (args[0] && cli[1] !== 'use' && cmd.runs().includes(args[0])) setCurrent(args.shift()!);
+      text = `/${cli[1]}${args.length ? ' ' + args.join(' ') : ''}`;
+      io.out(t('console.asCommand', { command: nz(text) }));
+    }
     if (!text.startsWith('/')) { io.out(t('console.noCommand')); continue; }
     const [name, ...rest] = text.slice(1).split(/\s+/); const arg = text.slice(1 + name.length).trim();
     const needRun = (): string | undefined => { if (!current) fail(t('console.noRun')); return current; };

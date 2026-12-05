@@ -110,8 +110,8 @@ npm install -g taskquoin                 # signed release with npm provenance; f
 
 # 2. Prepare your repository
 cd ~/my-project                          # a git repository with a test command
-taskquoin init                           # writes taskquoin.yaml for the detected stack
-git add taskquoin.yaml && git commit -m "taskquoin init"   # a run needs a clean tree
+taskquoin init                           # writes taskquoin.yaml; offers to commit it and to accept the Codex risk
+                                         # (--yes: no questions; editor folders are kept out of runs, locally)
 taskquoin doctor                         # certifies each agent; says where your code goes
 ```
 

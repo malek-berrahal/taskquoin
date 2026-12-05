@@ -86,6 +86,7 @@ test('init: stack detection, manifest outside the repo, no overwrite, git requir
   assert.ok(!manifests[0].startsWith(ws));
   assert.equal(tq('init').status, 1, 'refuses to overwrite');
   assert.match(tq('init').stderr, /already exists/);
+  { const ex = readFileSync(join(ws, '.git', 'info', 'exclude'), 'utf8'); assert.match(ex, /# taskquoin init[\s\S]*\.idea\//, 'editor folders excluded locally (onboarding)'); }
 });
 
 test('doctor: refuses agents that cannot be certified and says why', () => {

@@ -78,6 +78,16 @@ test('/run starts a run and makes it current; /show and /status use the current 
   });
 });
 
+test('a CLI line typed in the console runs as the console command, selecting the run it names; read-only commands work without their slash', async () => {
+  await inLang('fr', async () => {
+    const s = session(['taskquoin show run-20261115T100000-aaaaaa plan', 'show challenge', 'taskquoin status run-20261115T100000-aaaaaa', 'status', 'ajoute une fonction', '/quit']);
+    await s.done;
+    assert.deepEqual(s.calls, ['show:run-20261115T100000-aaaaaa:plan', 'show:run-20261115T100000-aaaaaa:challenge', 'status:run-20261115T100000-aaaaaa', 'status:run-20261115T100000-aaaaaa']);
+    assert.ok(s.out.some(l => l.includes('→ /show plan')), 'says which console command it ran');
+    assert.ok(s.out.some(l => /Rien n'est lancé sans commande/.test(l)), 'free text still starts nothing');
+  });
+});
+
 test('/approve shows the pending hash and what to read, and approves ONLY when the human retypes it', async () => {
   await inLang('fr', async () => {
     const ok = session(['/run x', '/approve plan', 'alice', HASH.slice(0, 12), '/quit']);
