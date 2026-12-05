@@ -161,6 +161,8 @@ export interface DashDeps {
   now?: () => number;
   timers?: { setInterval: typeof setInterval; clearInterval: typeof clearInterval };
   isAlive?: (pid: number) => boolean | undefined;
+  /** The approver's name known in advance (git user.name): the approval centre goes straight to the hash. */
+  approver?: string;
   /** The artifacts read to the end in this session (the loop owns and fills it; a caller may share it). */
   read?: Set<string>;
   /** How to start `taskquoin approve` (absent: no approval center, the Approvals panel names the console and CLI routes). */
@@ -201,7 +203,7 @@ export async function runDashboard(d: DashDeps): Promise<number> {
     const offs: (() => void)[] = [];
     let done: ((code: number) => void) | undefined;
     let closed = false;
-    let approver: string | undefined; // asked once per dashboard session, kept in memory only
+    let approver: string | undefined = d.approver?.trim() || undefined; // from git, else asked once per session, kept in memory only
     let form: { f: ApprovalForm; runId: string } | undefined;
 
     let loopError: string | undefined; // set by guard(): the footer says the read failed until a poll sees a change

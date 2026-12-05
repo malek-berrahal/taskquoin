@@ -311,6 +311,18 @@ function runWith(store: ReturnType<typeof repoStore>, runId: string, artifacts: 
   saveRunState(store, runId, { runId, workflow: 'feature-governed', request: 'x', status: 'completed', current: 'done', revision: 1, attempts: 1, artifacts, approvals: {}, history: [] });
 }
 
+test('show <artifact> without a run id: the newest run waiting for an approval, else the newest run; a bare show keeps its usage', () => {
+  const { ws, root, tq } = sandbox();
+  git(ws, 'init', '-q'); assert.equal(tq('init').status, 0);
+  const store = repoStore(ws, join(root, 'state', 'taskquoin'));
+  const put = (s: string) => putArtifact(store, Buffer.from(s), { mediaType: 'text/plain', producer: 'test' }).sha256;
+  runWith(store, 'run-20261201T100000-aaaaaa', { plan: put('old plan') });
+  assert.equal(tq('show', 'plan').stdout, 'old plan\n', 'the newest run when none waits');
+  runWith(store, 'run-20261202T100000-bbbbbb', { plan: put('new plan') });
+  assert.equal(tq('show', 'plan').stdout, 'new plan\n');
+  assert.equal(tq('show').status, 2, 'a bare show keeps its usage line');
+});
+
 test('show <run> without an artifact lists artifacts sorted by name with their size', () => {
   const { ws, root, tq } = sandbox();
   git(ws, 'init', '-q'); assert.equal(tq('init').status, 0);

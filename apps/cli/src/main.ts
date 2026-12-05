@@ -19,7 +19,7 @@ import { ensureTrustedDir, listRuns, loadRiskAcceptances, loadRunState, openRepo
 import { codexSandboxFor } from '@taskquoin/runtime-codex';
 import { ClaudeMemMemory } from '@taskquoin/memory-claude-mem';
 import { GitWorkspace } from '@taskquoin/git';
-import { cmdApprove, cmdResume, cmdRun, requestFrom, cmdShow, cmdStatus, configDigest, type CliContext } from './workflow-cli.ts';
+import { cmdApprove, cmdResume, resolveRun, cmdRun, requestFrom, cmdShow, cmdStatus, configDigest, type CliContext } from './workflow-cli.ts';
 import { jsonOut, n as nz, nLog } from './tui/neutral.ts';
 import { animateLogo, completeCommand, consoleSurface, drawSlashMenu, lineReader, runConsole, slashMenu, squadOf, withTerminalReleased, type ConsoleCommands, type ConsoleIO, type SquadMember } from './console.ts';
 import { sandboxedToolAvailable } from '@taskquoin/local-tool';
@@ -77,6 +77,9 @@ function requireRepo(h: HostReport): string {
   if (!h.gitRoot) { err(t('cli.notGit')); process.exit(1); }
   return h.gitRoot;
 }
+/** git user.name of the repository (the default approver), or undefined. */
+function gitUserName(): string | undefined { const r = spawnSync('git', ['config', 'user.name'], { encoding: 'utf8' }); return (r.stdout ?? '').trim() || undefined; }
+
 function loadConfig(root: string): TaskquoinConfig {
   const p = join(root, CONFIG);
   if (!existsSync(p)) { err(t('cli.configMissing', { config: CONFIG })); process.exit(1); }
@@ -540,7 +543,8 @@ async function cmdDashboard(runId: string | undefined): Promise<number> {
     runtimeVersions: Object.fromEntries(Object.entries(h.runtimes).flatMap(([k, v]) => (v?.version ? [[k, nz(v.version)]] : []))), checkedAt: new Date().toISOString() };
   // approving hands the typed hash to `taskquoin approve` (this file) in its own process; runDashboard says, once the
   // terminal is back, which such process still runs and where its output is
-  return runDashboard({ tty: nodeTty(process.stdin, process.stdout), signals: process, caps: (size) => capsOf(size), store, fixed, ...(runId !== undefined ? { runId } : {}),
+  const approver = gitUserName();
+  return runDashboard({ tty: nodeTty(process.stdin, process.stdout), signals: process, caps: (size) => capsOf(size), store, fixed, ...(runId !== undefined ? { runId } : {}), ...(approver ? { approver } : {}),
     approve: { node: process.execPath, entry: SELF, cwd: root, env: process.env }, err });
 }
 
@@ -593,11 +597,16 @@ async function main(): Promise<number> {
       const r = installShortcut(shortcutEnv(LAYOUT.launcher), { auto: false }); (r.status === 'conflict' ? err : out)(r.message); return r.status === 'conflict' ? 1 : 0;
     }
     case 'run': { const { c, git } = await ctx(); return cmdRun(c, git, requestFrom(positionals)); }
-    case 'approve': { const { c, git } = await ctx(); return cmdApprove(c, git, arg, arg2, values.expect, values.as); }
-    case 'resume': { const { c, git } = await ctx(); return cmdResume(c, git, arg); }
+    case 'approve': {
+      const { c, git } = await ctx(); const [r, g] = resolveRun(c, arg, arg2, true);
+      const tty = !!process.stdin.isTTY && !!process.stdout.isTTY;
+      const rl = tty && !values.expect ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
+      try { return await cmdApprove(c, git, r, g, values.expect, values.as ?? gitUserName(), rl ? (q) => new Promise(res => rl.question(q, a => res(a))) : undefined); } finally { rl?.close(); }
+    }
+    case 'resume': { const { c, git } = await ctx(); return cmdResume(c, git, resolveRun(c, arg, undefined, true)[0]); }
     case 'dashboard': return cmdDashboard(arg);
     case 'status': { const { c } = await ctx(); return cmdStatus(c, arg, !!values.json); }
-    case 'show': { const { c } = await ctx(); return cmdShow(c, arg, arg2); }
+    case 'show': { const { c } = await ctx(); const [r, a] = resolveRun(c, arg, arg2); return cmdShow(c, r, a); }
     case 'skills': { const h = await host(); const root = requireRepo(h); return cmdSkills(repoStore(root), arg, arg2, { source: values.source, as: values.as, acceptFindings: !!values['accept-findings'] }, out, err); }
     case 'accept-risk': return cmdAcceptRisk(arg, arg2, { reason: values.reason, expires: values.expires, as: values.as });
     case 'uninstall': return cmdUninstall(!!values['purge-state']);
