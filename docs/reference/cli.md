@@ -311,7 +311,7 @@ $ taskquoin show <artifact>          # the newest run waiting for an approval, e
 ```
 
 - `show <run>` lists the artifacts of the run with their size in bytes.
-- `show <run> <artifact>` prints one: `plan`, `challenge`, `diff-N`, `verify-N`, `red-N`, `ignored-N`, `review-N`,
+- `show <run> <artifact>` prints one: `plan`, `challenge`, `diff-N`, `verify-N`, `red-N`, `signals-N`, `ignored-N`, `review-N`,
   `implement-N`, `memory` (and the per-judge parts such as `review-1-challenger`). See
   [Runs, artifacts and events](runs-artifacts-events.md#artifacts).
 

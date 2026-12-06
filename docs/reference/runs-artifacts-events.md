@@ -113,6 +113,7 @@ them with their size in bytes.
 | `challenge-<agent>` | `challenge` | one challenger's raw answer |
 | `workspace-baseline` | first `implement` | the frozen dependency roots and fingerprints of ignored files, taken once per run |
 | `implement-N` | `implement` | the implementer's final message for attempt N |
+| `signals-N` | `review` | gate signals found in the added lines of the reviewed diff (a test focused or skipped, a deleted test file, a process exit, replaced assertions, a check for running under test): signals, not verdicts. Present only when there are some |
 | `ignored-N` | `verify` | ignored files created (`+`), changed (`~`) or removed (`-`) in your working directory since the run started: not in the diff, not verified, not committed, but still on your disk. Present only when there are some |
 | `verify-N` | `verify` | the test command, the clean-room description and the complete output, with `status=` and `exit=` |
 | `red-N` | `red-check` | the RED proof: `RESULT: they failed as required (RED proven)`, `they PASSED ...`, `INCONCLUSIVE ...` or `not applicable`, then the log |

@@ -101,6 +101,8 @@ what it is doing now and for how long. While Bino writes code, its card shows th
 added and removed so far, read from your working tree (never written); after the implementation, the clean room says
 when your tests run and whether they are green.
 
+![The console during a run: the squad's office, the cards, the step and the events](../assets/screens/en/squad.svg)
+
 ![Archi, Bino and Pipo, the squad's mascots](../assets/mascots.png)
 
 In a terminal with room (100 columns and 35 rows, 256 or 24-bit colours) the block is **the squad's office**, from top

@@ -18,11 +18,12 @@ const { LANGUAGES } = await import(new URL('../../apps/cli/src/i18n/languages.ts
 const { parseConfig } = await import('@taskquoin/config');
 const { openRepoStoreReadOnly } = await import('@taskquoin/store-fs');
 const D = await import(new URL('../../apps/cli/src/dashboard-data.ts', import.meta.url).href);
+const SQ = await import(new URL('../../apps/cli/src/squad-live.ts', import.meta.url).href);
 const DV = await import(new URL('../../apps/cli/src/tui/components/diff-viewer.ts', import.meta.url).href);
 const DF = await import(new URL('../../apps/cli/src/tui/components/dashboard-frame.ts', import.meta.url).href);
 const DA = await import(new URL('../../apps/cli/src/dashboard-approve.ts', import.meta.url).href);
 const { sandboxedToolAvailable } = await import('@taskquoin/local-tool');
-const { loadRiskAcceptances, repoStore } = await import('@taskquoin/store-fs');
+const { loadRiskAcceptances, readEvents, repoStore } = await import('@taskquoin/store-fs');
 const { configDigest } = await import(new URL('../../apps/cli/src/workflow-cli.ts', import.meta.url).href);
 const { renderHome } = await import(new URL('../../apps/cli/src/tui/components/home.ts', import.meta.url).href);
 const VERSION = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
@@ -136,6 +137,17 @@ async function buildLanguage(lang) {
       context: () => ({ view: model.selected.view, request: model.selected.request, read: new Set(), acceptedRisks: fixed.acceptedRisks, waiting: 1 }) });
     form.open();
     dash({ ...DF.initialUi(), screen: 'center', center: { render: (c, h) => form.render(c, h) } }, ['dashboard-approve', '~/calc — taskquoin dashboard, the approval center']);
+    dash({ ...DF.initialUi(), squad: true }, ['dashboard-squad', '~/calc — taskquoin dashboard, the squad (s)']);
+    // The console's squad below a run: the demo run's real events replayed into the same view (still picture, no motion).
+    const { events } = readEvents(store, runId);
+    const ids = ['planner', 'implementer', 'challenger'];
+    let sq = SQ.initialSquad(ids, Date.parse(events[0]?.ts ?? new Date().toISOString()));
+    for (const e of events) sq = SQ.onSquadEvent(sq, e, Date.parse(e.ts ?? '') || Date.now());
+    const ctx = { version, where: '~/calc', command: 'taskquoin run "Add a sum function"', branch: `taskquoin/${runId}`,
+      agents: Object.fromEntries(ids.map((id) => [id, { runtime: cfg.agents[id].runtime, ...(cfg.agents[id].model ? { model: cfg.agents[id].model } : {}) }])) };
+    const office = SQ.renderSquad(sq, { ...caps, rows: 44 }, caps.columns, Date.parse(events.at(-1)?.ts ?? '') || Date.now(), 0, ctx).join('\n');
+    assertPublic(office, FORBIDDEN);
+    screens.squad = terminalSvg(clip(`\x1b[38;2;94;242;194mtaskquoin ›\x1b[0m /run Add a sum function\n${office}`), '~/calc — taskquoin (console), the squad at work');
     I.setLanguage('en');
   }
   // A wrong hash, typed while the commit gate is still waiting: refused, nothing approved.

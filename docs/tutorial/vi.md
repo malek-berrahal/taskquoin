@@ -217,6 +217,8 @@ $ git add taskquoin.yaml
 $ git commit -m "chore: taskquoin"
 ```
 
+Trong terminal, `taskquoin init` đã đề xuất việc này (`[Y/n]`), cùng với việc chấp nhận rủi ro của người duyệt Codex dưới tên git của bạn (xem bên dưới); nó cũng giữ các thư mục trình soạn thảo (`.idea/`, `.vscode/`…) ngoài các lần chạy. `taskquoin init --yes` làm tất cả mà không hỏi.
+
 ## Bước 4: kiểm tra máy bằng doctor
 
 ```shell
@@ -519,6 +521,12 @@ $ taskquoin dashboard
 Nhấn `d` để đọc diff: `/` để tìm, `n` và `N` để nhảy giữa các kết quả, và một tệp được tính là đã đọc khi bạn cuộn đến cuối.
 
 Nhấn `p` để mở trung tâm phê duyệt. Không phím nào tự phê duyệt: bạn nhập tên, rồi gõ lại 12 ký tự của hash. Thoát bằng `q`; lần chạy đã được duyệt vẫn tiếp tục. [Hướng dẫn Dashboard (bằng tiếng Anh)](../guides/dashboard.md).
+
+Nhấn `s` để xem đội đang làm việc: Archi (kế hoạch), Bino (mã, với tệp đang viết và `+/−` của nó) và Pipo (phản biện), bước thật của lần chạy và nhật ký. Console (`taskquoin`) hiển thị cùng đội đó bên dưới một lần chạy khi nó đang làm việc.
+
+![Dashboard, phím s: đội](../assets/screens/vi/dashboard-squad.svg)
+
+![Console trong một lần chạy: đội đang làm việc](../assets/screens/vi/squad.svg)
 
 ## Khi mọi việc không diễn ra như kế hoạch
 

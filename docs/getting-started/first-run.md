@@ -252,7 +252,10 @@ You can also use other AIs as judges (any OpenAI-compatible provider) or OpenCod
 
 ## Step 3: commit the configuration
 
-`taskquoin.yaml` is part of your project, so commit it. This also gives Taskquoin the clean working tree it needs:
+`taskquoin.yaml` is part of your project, so commit it. This also gives Taskquoin the clean working tree it needs. In a
+terminal, `taskquoin init` already offers it (`[Y/n]`), and offers to accept the Codex reviewer's unmeasured
+`connector.write` in your git name (step 5 explains it); it also keeps editor folders such as `.idea/` or `.vscode/`
+out of runs through `.git/info/exclude`. `taskquoin init --yes` does all of it without a question. By hand:
 
 ```shell
 $ git add taskquoin.yaml

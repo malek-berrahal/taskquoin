@@ -217,6 +217,8 @@ $ git add taskquoin.yaml
 $ git commit -m "chore: taskquoin"
 ```
 
+터미널에서는 `taskquoin init`이 이미 이를 제안합니다(`[Y/n]`). Codex 리뷰어의 위험을 git 이름으로 수락하는 것도 제안하며(아래 참조), 편집기 폴더(`.idea/`, `.vscode/` 등)를 실행에서 제외합니다. `taskquoin init --yes`는 묻지 않고 모두 처리합니다.
+
 ## 4단계: doctor로 컴퓨터 점검하기
 
 ```shell
@@ -519,6 +521,12 @@ $ taskquoin dashboard
 `d`를 눌러 diff를 읽습니다. `/`는 검색, `n`과 `N`은 일치 항목 사이 이동이며, 파일 끝까지 스크롤하면 그 파일은 읽은 것으로 칩니다.
 
 `p`를 눌러 승인 센터를 엽니다. 어떤 키도 혼자서 승인하지 않습니다. 이름을 입력한 다음 해시의 12자를 다시 입력합니다. `q`로 종료하며, 승인된 실행은 계속됩니다. [Dashboard 가이드(영어)](../guides/dashboard.md).
+
+`s`를 누르면 일하는 팀이 보입니다. Archi(계획), Bino(코드, 작업 중인 파일과 `+/−`), Pipo(비평), 실행의 실제 단계와 로그. 콘솔(`taskquoin`)도 실행 중에는 그 아래에 같은 팀을 보여 줍니다.
+
+![Dashboard, s 키: 팀](../assets/screens/ko/dashboard-squad.svg)
+
+![실행 중인 콘솔: 일하는 팀](../assets/screens/ko/squad.svg)
 
 ## 계획대로 되지 않을 때
 

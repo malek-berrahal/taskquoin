@@ -217,6 +217,8 @@ $ git add taskquoin.yaml
 $ git commit -m "chore: taskquoin"
 ```
 
+Di terminal, `taskquoin init` sudah menawarkannya (`[Y/n]`), juga menerima risiko peninjau Codex atas nama git Anda (lihat di bawah); ia juga menjauhkan folder editor (`.idea/`, `.vscode/`…) dari run. `taskquoin init --yes` melakukan semuanya tanpa bertanya.
+
 ## Langkah 4: periksa mesin dengan doctor
 
 ```shell
@@ -519,6 +521,12 @@ $ taskquoin dashboard
 Tekan `d` untuk membaca diff: `/` mencari, `n` dan `N` melompat antar hasil, dan sebuah berkas dianggap sudah dibaca setelah Anda menggulir sampai akhirnya.
 
 Tekan `p` untuk membuka pusat persetujuan. Tidak ada tombol yang menyetujui sendiri: Anda mengetik nama Anda, lalu mengetik ulang 12 karakter hash. Keluar dengan `q`; run yang sudah disetujui tetap berjalan. [Panduan Dashboard (dalam bahasa Inggris)](../guides/dashboard.md).
+
+Tekan `s` untuk melihat tim bekerja: Archi (rencana), Bino (kode, dengan berkas yang sedang dikerjakan dan `+/−`-nya) dan Pipo (kritik), langkah nyata run, dan log. Konsol (`taskquoin`) menampilkan tim yang sama di bawah sebuah run selama ia bekerja.
+
+![Dashboard, tombol s: tim](../assets/screens/id/dashboard-squad.svg)
+
+![Konsol saat run: tim sedang bekerja](../assets/screens/id/squad.svg)
 
 ## Ketika semuanya tidak berjalan sesuai rencana
 

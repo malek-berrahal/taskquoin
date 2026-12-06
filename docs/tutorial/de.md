@@ -259,6 +259,8 @@ $ git add taskquoin.yaml
 $ git commit -m "chore: taskquoin"
 ```
 
+In einem Terminal bietet `taskquoin init` das bereits an (`[J/n]`), ebenso das Risiko des Codex-Reviewers unter Ihrem Git-Namen zu akzeptieren (siehe unten); außerdem hält es Editor-Ordner (`.idea/`, `.vscode/`…) aus den Runs heraus. `taskquoin init --yes` erledigt alles ohne Rückfrage.
+
 ## Schritt 4: Rechner mit doctor prüfen
 
 ```shell
@@ -624,6 +626,12 @@ $ taskquoin dashboard
 Drücken Sie `d`, um das Diff zu lesen: `/` sucht, `n` und `N` springen zwischen den Treffern, und eine Datei gilt als gelesen, sobald Sie bis zu ihrem Ende gescrollt haben.
 
 Drücken Sie `p`, um das Freigabezentrum zu öffnen. Keine Taste gibt von selbst frei: Sie tippen Ihren Namen und geben dann die 12 Zeichen des Hashs erneut ein. Mit `q` beenden Sie; ein freigegebener Lauf läuft weiter. [Dashboard-Anleitung (auf Englisch)](../guides/dashboard.md).
+
+Drücken Sie `s`, um das Team bei der Arbeit zu sehen: Archi (der Plan), Bino (der Code, mit der aktuellen Datei und ihren `+/−`) und Pipo (die Kritik), der echte Schritt des Runs und das Protokoll. Die Konsole (`taskquoin`) zeigt dasselbe Team unter einem Run, solange er arbeitet.
+
+![Das Dashboard, Taste s: das Team](../assets/screens/de/dashboard-squad.svg)
+
+![Die Konsole während eines Runs: das Team bei der Arbeit](../assets/screens/de/squad.svg)
 
 ## Wenn nicht alles wie geplant läuft
 

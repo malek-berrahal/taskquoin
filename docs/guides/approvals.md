@@ -45,6 +45,11 @@ approval cannot slip in.
 
 ## The flow: status, show, approve
 
+In a terminal, the shortest path is three words: `taskquoin show plan` reads the plan of the run that waits,
+`taskquoin approve` shows the waiting gate and its hash and asks you to retype its 12 characters (the approver is your
+`git config user.name`). The run id, the gate, `--expect` and `--as` are only needed in scripts; the steps below show
+the full commands.
+
 Start the run. It stops at the plan gate:
 
 ```shell

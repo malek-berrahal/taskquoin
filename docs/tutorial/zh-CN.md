@@ -217,6 +217,8 @@ $ git add taskquoin.yaml
 $ git commit -m "chore: taskquoin"
 ```
 
+在终端里，`taskquoin init` 已经会提出这一步（`[Y/n]`），也会提出以你的 git 名字接受 Codex 审阅者的风险（见下文）；它还会把编辑器文件夹（`.idea/`、`.vscode/` 等）排除在运行之外。`taskquoin init --yes` 不提问，全部完成。
+
 ## 步骤 4：用 doctor 检查机器
 
 ```shell
@@ -519,6 +521,12 @@ $ taskquoin dashboard
 按 `d` 阅读 diff：`/` 搜索，`n` 和 `N` 在匹配项之间跳转；滚动到文件末尾后，该文件才算已读。
 
 按 `p` 打开审批中心。没有任何按键会自行批准：您输入姓名，然后重新键入哈希的 12 个字符。按 `q` 退出；已批准的运行会继续。 [Dashboard 指南（英文）](../guides/dashboard.md).
+
+按 `s` 查看团队工作：Archi（计划）、Bino（代码，显示正在写的文件及其 `+/−`）和 Pipo（评审），运行的真实步骤和日志。控制台（`taskquoin`）在运行进行时也会在其下方显示同一个团队。
+
+![Dashboard，按 s：团队](../assets/screens/zh-CN/dashboard-squad.svg)
+
+![运行中的控制台：工作中的团队](../assets/screens/zh-CN/squad.svg)
 
 ## 当事情没有按计划进行
 

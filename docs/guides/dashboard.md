@@ -118,6 +118,8 @@ target), the step of the state machine (`Step 4/9 · Implementation`, one mark p
 and the last events. `s` or `Esc` brings the panels back; `r` `a` `l` `p` and `Tab` go to their panel; `d` `v` `?` `q`
 work as everywhere; `j` `k` do nothing there (the office has no cursor).
 
+![The Dashboard's squad view (s): the mascots, the cards, the real step and the events](../assets/screens/en/dashboard-squad.svg)
+
 It stays read-only: everything comes from the control store. Each card is a step of the run — Archi the planning, Bino
 the implementation, Pipo the critique and then the review — so the Dashboard shows artifact names (`plan`,
 `implement-1`, `diff-1`) where the console shows the file being written and its `+/−`: the Dashboard runs no git
