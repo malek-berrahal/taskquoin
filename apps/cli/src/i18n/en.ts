@@ -846,6 +846,7 @@ export const en = {
   'setup.config.title': 'Project setup',
   'setup.config.kept': '{config} already exists and is kept. Its agents: {agents}.',
   'setup.config.mismatch': 'It does not use {tool}. To write it again for your choice: rm {config}, then taskquoin init',
+  'setup.check.config': '{error}. Correct {config}, then run taskquoin again.',
   'setup.check.title': 'Check',
   'setup.check.sandbox': '✖ Tester: the sandbox that keeps the agents inside your project is not installed.',
   'setup.check.command': '  Run this command in another terminal (Taskquoin never uses sudo):',

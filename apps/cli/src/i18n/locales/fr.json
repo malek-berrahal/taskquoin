@@ -830,6 +830,7 @@
   "setup.config.title": "Configuration du projet",
   "setup.config.kept": "{config} existe déjà : on le garde. Ses agents : {agents}.",
   "setup.config.mismatch": "Il n'utilise pas {tool}. Pour le réécrire selon ton choix : rm {config}, puis taskquoin init",
+  "setup.check.config": "{error}. Corrige {config}, puis relance taskquoin.",
   "setup.check.title": "Vérification",
   "setup.check.sandbox": "✖ Testeur : le bac à sable qui garde les agents dans ton projet n'est pas installé.",
   "setup.check.command": "  Lance cette commande dans un autre terminal (Taskquoin n'utilise jamais sudo) :",

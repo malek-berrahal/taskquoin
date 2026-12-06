@@ -133,3 +133,28 @@ test('a configured repository whose Claude Code is gone: « Set one up now? » a
   assert.ok(!existsSync(m.npmLog), 'nothing installed');
   assert.deepEqual(liveBytes(p.out), []);
 });
+
+test('ChatGPT on an unknown stack reaches the check and opens the console with the config fix', { skip, timeout: 60_000 }, async () => {
+  const m = machine({ config: false });
+  for (const file of ['package.json', 'package-lock.json']) rmSync(join(m.demo.repo, file), { force: true });
+  assert.equal(existsSync(join(m.demo.repo, 'package.json')), false);
+  for (const [tool, version] of [['opencode', '1.19.5'], ['codex', '0.157.1']]) {
+    writeFileSync(join(m.demo.root, 'bin', tool!), `#!/bin/sh\n[ "$1" = --version ] && { echo "${tool} ${version}"; exit 0; }\nexit 1\n`, { mode: 0o755 });
+  }
+  const p = await open(m);
+  await see(p, /Which AI assistant do you want to use\?/);
+  await key(p, '\r');
+  await see(p, /Sign in now\?/);
+  await key(p, ESC);
+  await see(p, /Save taskquoin\.yaml in git now\?/);
+  await key(p, ESC);
+  await see(p, /^Check$|Accept this risk for 90 days/m);
+  if (!/^Check$/m.test(text(p))) await key(p, ESC);
+  await see(p, /^Check$/m);
+  await see(p, /Taskquoin console|\.verify\.command: required/);
+  assert.match(text(p), /Check\n[^\n]*verify\.command[^\n]*taskquoin\.yaml/);
+  await see(p, /Taskquoin console/);
+  assert.doesNotMatch(text(p), /All set/);
+  await key(p, '/quit\r');
+  assert.equal((await p.finish(15_000)).code, 0);
+});

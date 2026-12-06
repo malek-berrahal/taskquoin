@@ -93,11 +93,17 @@ function requireRepo(h: HostReport): string {
 /** git user.name of the repository (the default approver), or undefined. */
 function gitUserName(): string | undefined { const r = spawnSync('git', ['config', 'user.name'], { encoding: 'utf8' }); return (r.stdout ?? '').trim() || undefined; }
 
-function loadConfig(root: string): TaskquoinConfig {
+function readConfig(root: string): TaskquoinConfig {
   const p = join(root, CONFIG);
-  if (!existsSync(p)) { err(t('cli.configMissing', { config: CONFIG })); process.exit(1); }
-  if (statSync(p).size > MAX_CONFIG_BYTES) { err(t('cli.configTooLarge', { config: CONFIG })); process.exit(1); }
-  try { return parseConfig(readFileSync(p, 'utf8')); } catch (e) { err(`taskquoin: ${nz((e as Error).message)}`); process.exit(1); } // i18n-ok: the message comes from the config parser (domain text)
+  if (!existsSync(p)) throw new Error(t('cli.configMissing', { config: CONFIG }));
+  if (statSync(p).size > MAX_CONFIG_BYTES) throw new Error(t('cli.configTooLarge', { config: CONFIG }));
+  try { return parseConfig(readFileSync(p, 'utf8')); }
+  catch (e) { throw new Error(`taskquoin: ${nz((e as Error).message)}`); } // i18n-ok: config parser message
+}
+
+function loadConfig(root: string): TaskquoinConfig {
+  try { return readConfig(root); }
+  catch (e) { err((e as Error).message); process.exit(1); }
 }
 
 function gate(cfg: TaskquoinConfig, h: HostReport, agentId: string, store: RepoStore = repoStore(h.gitRoot!)): GateResult & { runtimeFound: boolean } {
@@ -124,6 +130,7 @@ function gate(cfg: TaskquoinConfig, h: HostReport, agentId: string, store: RepoS
     // Taskquoin's own OpenCode connection (spec §5.2) must hold the model's provider — checked without reading any secret.
     const provider = providerOf(a.model!); const conn = connectedProviders(userOpenCodePaths()).find(p => p.id === provider);
     const refuse = (message: string) => ({ ...g, ok: false, ticket: undefined, failures: [...g.failures, { capability: 'net.egress' as const, class: 'UNSUPPORTED' as const, message }] });
+    if (agentId === 'implementer' && !testCommand(cfg)) return refuse(t('cli.init.unknownStackOpencode', { config: CONFIG }));
     if (!conn) return refuse(english('cli.opencode.notConnected', { provider }));
     // Only measured provider/sign-in pairs are certified: their hosts are known (spec §5.4, final review C1).
     if (!measuredHosts(provider, conn.type)) return refuse(english('cli.opencode.unmeasured', { provider, type: conn.type, version: OPENCODE_VERSION, measured: MEASURED_CONNECTIONS.join(', ') }));
@@ -279,7 +286,15 @@ async function firstRun(o: { h: HostReport; root: string; surface: 'console' | '
     }),
     configure: (ai) => o.configure(ai, h),
     check: async () => {
-      h = await host(); const cfg = loadConfig(o.root); const g = gatesNow(cfg, h, o.root, true);
+      h = await host();
+      const incomplete = (verdict: string) => ({
+        verdict, squad: [0, 1, 2].map(() => ({ ok: false, word: t('setup.word.config') })), configBlocked: true, sandbox: true,
+      });
+      let cfg: TaskquoinConfig;
+      try { cfg = readConfig(o.root); }
+      catch (e) { return incomplete(t('setup.check.config', { error: nz((e as Error).message), config: CONFIG })); }
+      if (cfg.agents.implementer?.runtime === 'opencode' && !testCommand(cfg)) return incomplete(t('cli.init.unknownStackOpencode', { config: CONFIG }));
+      const g = gatesNow(cfg, h, o.root, true);
       const wf = workflowOf(cfg); const squad = ['planner', 'implementer', wf.challengers[0] ?? wf.reviewers[0] ?? 'challenger'];
       const word = (id: string): string => {
         const v = g.gates.get(id); const f = v?.failures[0]?.message ?? '';
@@ -958,6 +973,7 @@ async function consoleFirst(offline: boolean, start: ConsoleStart = {}): Promise
   if (existsSync(join(root, CONFIG))) return cmdConsole(offline, start);
   const code = await cmdInit(false, { next: false, surface: 'console' });
   if (code !== 0 || !existsSync(join(root, CONFIG))) return code;
+  try { readConfig(root); } catch { return 0; } // the setup check has already reported the correction
   return cmdConsole(offline, { ...start, setupDone: true }); // init asked already: Later is not asked again at once
 }
 

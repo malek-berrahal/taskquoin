@@ -101,7 +101,7 @@ export interface SetupIO {
    * Step 5: the gates now. `verdict`: doctor's first line; `squad`: Archi, Bino, Pipo — ready, or a one-word reason;
    * `sandbox`: bubblewrap and socat usable; `fix`: the line that lifts the first block.
    */
-  check(): Promise<{ verdict: string; squad: { ok: boolean; word: string }[]; sandbox: boolean; fix?: string }>;
+  check(): Promise<{ verdict: string; squad: { ok: boolean; word: string }[]; sandbox: boolean; fix?: string; configBlocked?: boolean }>;
   /** A repeating timer (default setInterval) and the clock: fakes make the frames deterministic. */
   every?(ms: number, f: () => void): () => void;
   now?(): number;
@@ -258,7 +258,7 @@ export async function aiSetup(io: SetupIO): Promise<SetupOutcome> {
   };
   const check = async () => {
     const result = await io.check();
-    if (!signedOut.length) io.out(result.verdict);
+    if (!signedOut.length || result.configBlocked) io.out(result.verdict);
     return { ...result, squad: result.squad.map((agent, index) =>
       signedOut.some(tool => usesTool(ai, tool)[index]) ? { ok: false, word: t('setup.word.signin') } : agent) };
   };
