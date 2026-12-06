@@ -217,6 +217,8 @@ $ git add taskquoin.yaml
 $ git commit -m "chore: taskquoin"
 ```
 
+Bir terminalde `taskquoin init` bunu zaten önerir (`[E/h]`); ayrıca Codex inceleyicisinin riskini git adınızla kabul etmeyi de önerir (aşağıya bakın) ve düzenleyici klasörlerini (`.idea/`, `.vscode/`…) run'ların dışında tutar. `taskquoin init --yes` hepsini soru sormadan yapar.
+
 ## Adım 4: doctor ile makineyi kontrol edin
 
 ```shell
@@ -527,6 +529,12 @@ $ taskquoin dashboard
 Diff'i okumak için `d` tuşuna basın: `/` arar, `n` ve `N` eşleşmeler arasında gezinir; bir dosya, sonuna kadar kaydırdığınızda okunmuş sayılır.
 
 Onay merkezini açmak için `p` tuşuna basın. Hiçbir tuş kendi başına onaylamaz: adınızı yazarsınız, sonra hash'in 12 karakterini yeniden yazarsınız. `q` ile çıkın; onaylanmış çalıştırma devam eder. [Dashboard kılavuzu (İngilizce)](../guides/dashboard.md).
+
+Ekibi çalışırken görmek için `s` tuşuna basın: Archi (plan), Bino (kod; üzerinde çalıştığı dosya ve `+/−` sayıları) ve Pipo (eleştiri), run'ın gerçek adımı ve günlük. Konsol (`taskquoin`) aynı ekibi, bir run çalışırken onun altında gösterir.
+
+![Dashboard, s tuşu: ekip](../assets/screens/tr/dashboard-squad.svg)
+
+![Bir run sırasında konsol: ekip çalışırken](../assets/screens/tr/squad.svg)
 
 ## İşler planlandığı gibi gitmediğinde
 

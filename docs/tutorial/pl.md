@@ -251,6 +251,8 @@ $ git add taskquoin.yaml
 $ git commit -m "chore: taskquoin"
 ```
 
+W terminalu `taskquoin init` już to proponuje (`[T/n]`), a także zaakceptowanie na Twoje imię z gita ryzyka recenzenta Codex (patrz niżej); trzyma też foldery edytora (`.idea/`, `.vscode/`…) poza runami. `taskquoin init --yes` robi wszystko bez pytań.
+
 ## Krok 4: sprawdź maszynę za pomocą doctor
 
 ```shell
@@ -607,6 +609,12 @@ $ taskquoin dashboard
 Naciśnij `d`, aby przeczytać diff: `/` szuka, `n` i `N` przeskakują między trafieniami, a plik liczy się jako przeczytany, gdy dojdziesz do jego końca.
 
 Naciśnij `p`, aby otworzyć centrum zatwierdzania. Żaden klawisz sam nie zatwierdza: wpisujesz swoje imię, a potem ponownie wpisujesz 12 znaków hasha. Zakończ klawiszem `q`; zatwierdzony przebieg trwa dalej. [Przewodnik po Dashboardzie (po angielsku)](../guides/dashboard.md).
+
+Naciśnij `s`, aby zobaczyć zespół przy pracy: Archi (plan), Bino (kod, z bieżącym plikiem i jego `+/−`) i Pipo (krytyka), rzeczywisty krok runu i dziennik. Konsola (`taskquoin`) pokazuje ten sam zespół pod runem, gdy pracuje.
+
+![Dashboard, klawisz s: zespół](../assets/screens/pl/dashboard-squad.svg)
+
+![Konsola podczas runu: zespół przy pracy](../assets/screens/pl/squad.svg)
 
 ## Gdy coś nie idzie zgodnie z planem
 

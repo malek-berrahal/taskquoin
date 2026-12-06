@@ -260,6 +260,8 @@ $ git add taskquoin.yaml
 $ git commit -m "chore: taskquoin"
 ```
 
+En una terminal, `taskquoin init` ya se lo propone (`[S/n]`), además de aceptar a su nombre de git el riesgo del revisor Codex (ver más abajo); también deja fuera de los runs las carpetas del editor (`.idea/`, `.vscode/`…). `taskquoin init --yes` lo hace todo sin preguntar.
+
 ## Paso 4: revisa la máquina con doctor
 
 ```shell
@@ -618,6 +620,12 @@ $ taskquoin dashboard
 Pulse `d` para leer el diff: `/` busca, `n` y `N` saltan entre coincidencias, y un archivo cuenta como leído cuando ha llegado a su final.
 
 Pulse `p` para abrir el centro de aprobación. Ninguna tecla aprueba por sí sola: escribe su nombre y luego vuelve a teclear los 12 caracteres del hash. Salga con `q`; una ejecución aprobada continúa. [Guía del Dashboard (en inglés)](../guides/dashboard.md).
+
+Pulse `s` para ver al equipo trabajando: Archi (el plan), Bino (el código, con el archivo en curso y sus `+/−`) y Pipo (la crítica), el paso real del run y el registro. La consola (`taskquoin`) muestra el mismo equipo bajo un run mientras trabaja.
+
+![El Dashboard, tecla s: el equipo](../assets/screens/es/dashboard-squad.svg)
+
+![La consola durante un run: el equipo trabajando](../assets/screens/es/squad.svg)
 
 ## Cuando las cosas no salen como esperabas
 

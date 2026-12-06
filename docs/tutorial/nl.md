@@ -255,6 +255,8 @@ $ git add taskquoin.yaml
 $ git commit -m "chore: taskquoin"
 ```
 
+In een terminal biedt `taskquoin init` dit al aan (`[J/n]`), net als het accepteren van het risico van de Codex-reviewer op uw git-naam (zie verderop); het houdt ook editormappen (`.idea/`, `.vscode/`…) buiten de runs. `taskquoin init --yes` doet alles zonder vragen.
+
 ## Stap 4: controleer de machine met doctor
 
 ```shell
@@ -617,6 +619,12 @@ $ taskquoin dashboard
 Druk op `d` om de diff te lezen: met `/` zoekt u, met `n` en `N` springt u tussen treffers, en een bestand telt als gelezen zodra u tot het einde bent gescrold.
 
 Druk op `p` om het goedkeuringscentrum te openen. Geen enkele toets keurt zelf goed: u typt uw naam en typt daarna de 12 tekens van de hash opnieuw. Sluit af met `q`; een goedgekeurde run gaat door. [Dashboard-gids (in het Engels)](../guides/dashboard.md).
+
+Druk op `s` om het team aan het werk te zien: Archi (het plan), Bino (de code, met het huidige bestand en zijn `+/−`) en Pipo (de kritiek), de echte stap van de run en het logboek. De console (`taskquoin`) toont hetzelfde team onder een run terwijl die werkt.
+
+![Het Dashboard, toets s: het team](../assets/screens/nl/dashboard-squad.svg)
+
+![De console tijdens een run: het team aan het werk](../assets/screens/nl/squad.svg)
 
 ## Als het niet gaat zoals gepland
 

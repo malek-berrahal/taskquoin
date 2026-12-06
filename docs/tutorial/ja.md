@@ -217,6 +217,8 @@ $ git add taskquoin.yaml
 $ git commit -m "chore: taskquoin"
 ```
 
+ターミナルでは `taskquoin init` がすでにこれを提案します（`[Y/n]`）。Codex レビュアーのリスクを git の名前で受け入れることも提案し（後述）、エディターのフォルダー（`.idea/`、`.vscode/` など）を実行から外します。`taskquoin init --yes` は何も聞かずにすべて行います。
+
 ## ステップ 4: doctor でマシンを確認する
 
 ```shell
@@ -519,6 +521,12 @@ $ taskquoin dashboard
 `d` で diff を読みます。`/` で検索、`n` と `N` で一致箇所を移動し、ファイルの末尾までスクロールすると、そのファイルは読了として数えられます。
 
 `p` で承認センターを開きます。単独で承認するキーはありません。名前を入力し、ハッシュの 12 文字を打ち直します。`q` で終了します。承認済みの実行は続行します。 [Dashboard ガイド（英語）](../guides/dashboard.md).
+
+`s` を押すとチームの作業が見えます。Archi（計画）、Bino（コード。作業中のファイルとその `+/−`）、Pipo（批評）、実行の実際のステップ、ログ。コンソール（`taskquoin`）も、実行中はその下に同じチームを表示します。
+
+![Dashboard、s キー：チーム](../assets/screens/ja/dashboard-squad.svg)
+
+![実行中のコンソール：作業中のチーム](../assets/screens/ja/squad.svg)
 
 ## 想定どおりに進まないとき
 
