@@ -49,6 +49,7 @@ function session(lines: string[], over: Partial<ConsoleCommands> = {}, ioOver: P
     approve: async (r, g, e, as) => { calls.push(`approve:${r}:${g}:${e}:${as}`); return 0; },
     resume: async (r) => { calls.push(`resume:${r}`); return 0; },
     dashboard: async (r) => { calls.push(`dashboard:${r ?? ''}`); return 1; },
+    agent: async (r, a) => { calls.push(`agent:${r}:${a}`); return 0; },
     doctor: async () => { calls.push('doctor'); return 0; },
     skills: async () => { calls.push('skills'); return 0; },
     agents: async () => { calls.push('agents'); return 0; },
@@ -275,7 +276,7 @@ test('the console speaks the selected language: English by default, French on re
   const fr = await text('fr');
   assert.match(fr, /Commandes/); assert.match(fr, /Lancer ce run \? › Non/);
   const { consoleHelp, commandDocs } = await import('../src/console.ts');
-  assert.equal(commandDocs().length, 17);
+  assert.equal(commandDocs().length, 18);
   assert.notEqual(await inLang('en', () => consoleHelp()), await inLang('fr', () => consoleHelp()), 'help is computed at call time, not at module load');
 });
 
@@ -283,7 +284,7 @@ test('CJK: the / menu description column and the banner second column start at o
   const { slashMenu, renderBanner, squadOf } = await import('../src/console.ts');
   const wide: Record<string, string> = {
     'console.doc.run': '启动受管运行', 'console.doc.runs': '列出所有运行', 'console.doc.use': '选择当前运行', 'console.doc.status': '当前运行的历史',
-    'console.doc.show': '显示产物', 'console.doc.approveReading': '批准流程', 'console.doc.plan': '阅读计划', 'console.doc.diff': '阅读改动', 'console.doc.as': '签名的名字', 'console.doc.as.args': '[<名字>]', 'console.doc.dashboard': '实时只读看板', 'console.doc.resume': '恢复运行', 'console.doc.agents': '代理及其权限',
+    'console.doc.show': '显示产物', 'console.doc.approveReading': '批准流程', 'console.doc.plan': '阅读计划', 'console.doc.diff': '阅读改动', 'console.doc.as': '签名的名字', 'console.doc.as.args': '[<名字>]', 'console.doc.dashboard': '实时只读看板', 'console.doc.agent': '跟踪当前运行的代理', 'console.doc.resume': '恢复运行', 'console.doc.agents': '代理及其权限',
     'console.doc.doctor': '机器状态', 'console.doc.skills': '已安装技能', 'console.doc.upgrade': '升级工具版本', 'console.doc.upgrade.args': '[auto|path|install]', 'console.doc.help': '帮助', 'console.doc.quit': '退出控制台',
     'console.role.planner': '架构师', 'console.role.implementer': '开发者', 'console.role.challenger': '审阅者', 'console.role.security': '安全',
     'console.role.tester': '测试员',
@@ -532,6 +533,23 @@ test('the gate no longer pending after the retype (approved elsewhere): refused,
   assert.equal(await s.done, 1);
   assert.deepEqual(s.calls.filter(c => c.startsWith('approve')), []);
   assert.ok(s.out.some(l => /is no longer waiting for the plan approval/.test(l)));
+});
+
+test('/agent opens the selected run in a terminal and resumes accepting commands after exit', async () => {
+  const run = 'run-20261115T100000-aaaaaa';
+  const s = session([`/use ${run}`, '/agent 2', '/agent planner', '/status', '/quit'],
+    { canView: () => true }, { terminal: true });
+  assert.equal(await s.done, 0);
+  assert.deepEqual(s.calls, [`agent:${run}:2`, `agent:${run}:planner`, `status:${run}`]);
+});
+
+test('/agent requires a run, an agent and a terminal', async () => {
+  const s = session(['/agent 2', '/use run-20261115T100000-aaaaaa', '/agent', '/agent 2', '/quit']);
+  assert.equal(await s.done, 1);
+  assert.deepEqual(s.calls, []);
+  assert.ok(s.out.some(l => l.includes('no run selected')));
+  assert.ok(s.out.some(l => l.includes('/agent <n|name>')));
+  assert.ok(s.out.some(l => l.includes('needs an interactive terminal')));
 });
 
 test('/dashboard: runs the dashboard with the current run, its refusal is not a failed command, /help dashboard, listed under Review and fitting 40 columns', async () => {

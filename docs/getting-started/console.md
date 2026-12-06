@@ -237,6 +237,10 @@ next section.
 **`/resume`** continues the current run if it was interrupted (like `taskquoin resume <run>`). On a run that is not
 interrupted it says so and does nothing.
 
+**`/agent <n|name>`** opens a read-only view of an agent from the current run when the console is waiting for input.
+Use `/agent 2` or `/agent implementer`, then press `q` to return to the console. To follow activity while the run
+owns this console, use `taskquoin view --agent 2` in another terminal.
+
 **`/agents`** lists the agents, their runtime, their capabilities and their skills:
 
 ```text

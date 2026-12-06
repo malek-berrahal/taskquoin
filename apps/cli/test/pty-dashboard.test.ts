@@ -65,6 +65,23 @@ test('view --agent opens the selected lane and q returns directly to the termina
   restoredAtEnd(r.out);
 });
 
+test('console /agent restores the console prompt when the read-only view closes', { skip }, async () => {
+  const x = w();
+  const p = await startPty({ cmd: `${x.cli} console`, cwd: x.repo,
+    env: { ...x.env, TERM: 'xterm-256color' }, cols: 100, rows: 30 });
+  live.push(p);
+  await p.waitFor(/taskquoin ›/);
+  p.write(`/use ${RUN(0)}\r`);
+  await p.waitFor(/current run:/);
+  p.write('/agent implementer\r');
+  await p.waitFor(/starts its turn/);
+  const mark = p.out.length;
+  p.write('q');
+  await p.waitFor(/taskquoin \[/, { from: mark });
+  p.write('/quit\r');
+  assert.equal((await p.finish()).code, 0);
+});
+
 for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) {
   test(`${sig} exits ${code} and the terminal is restored (AC-9)`, { skip }, async () => {
     const p = await open();

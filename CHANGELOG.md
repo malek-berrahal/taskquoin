@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open an agent from the current run with `/agent <n|name>` when the console is ready for input.
+
 ### Added
 
 - Open the plan or latest diff in the console with `/plan` or `/diff`, or from the CLI with
