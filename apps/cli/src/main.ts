@@ -718,6 +718,8 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
     resume: (r) => team.during(() => guard(() => cmdResume(c, git, r)), { command: `taskquoin resume ${shortRun(r)}`, runId: r }),
     view: (r, what) => withTerminalReleased({ rl, stdin: process.stdin, signals: process }, () => spawnView({ node: process.execPath, entry: SELF, cwd: c.root, env: process.env, runId: r, what })),
     canView: () => canView(capsNow()),
+    agent: (r, a) => guard(() => withTerminalReleased({ rl, stdin: process.stdin, signals: process },
+      () => runInherit(process.execPath, [SELF, 'view', r, '--agent', a], c.root))),
     dashboard: (r) => guard(() => withTerminalReleased({ rl, stdin: process.stdin, signals: process }, () => runInherit(process.execPath, [SELF, 'dashboard', ...(r ? [r] : [])], c.root))),
     doctor: () => guard(() => cmdDoctor()), skills: () => guard(() => cmdSkills(c.store, 'list', undefined, {}, out, err)),
     agents: () => guard(() => {

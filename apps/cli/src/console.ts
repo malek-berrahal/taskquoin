@@ -50,6 +50,7 @@ export interface ConsoleCommands {
   artifactSha?(run: string, artifact: string): string | undefined;
   /** `/dashboard`: the live screen in its own process (the console waits, then draws its prompt again). */
   dashboard(run?: string): Promise<number>;
+  agent(run: string, agent: string): Promise<number>;
   doctor(): Promise<number>;
   skills(): Promise<number>;
   agents(): Promise<number>;
@@ -131,6 +132,7 @@ const COMMAND_TABLE: readonly [string, DocKey | '', DocKey, Category][] = [
   ['/approve', '', 'console.doc.approveReading', 'review'],
   ['/as', 'console.doc.as.args', 'console.doc.as', 'review'],
   ['/dashboard', '', 'console.doc.dashboard', 'review'],
+  ['/agent', 'console.doc.agent.args', 'console.doc.agent', 'review'],
   ['/agents', '', 'console.doc.agents', 'diagnose'],
   ['/doctor', '', 'console.doc.doctor', 'diagnose'],
   ['/skills', '', 'console.doc.skills', 'diagnose'],
@@ -642,6 +644,13 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
         break;
       }
       case 'dashboard': await cmd.dashboard(current); break; // the screen's own refusal is not a failed command
+      case 'agent': {
+        if (rest.length !== 1) { fail(t('console.agent.usage')); break; }
+        const r = needRun(); if (!r) break;
+        if (!io.terminal || !cmd.canView?.()) { fail(t('console.agent.needsTerminal')); break; }
+        track(await cmd.agent(r, rest[0]!));
+        break;
+      }
       case 'agents': track(await cmd.agents()); break;
       case 'doctor': track(await cmd.doctor()); break;
       case 'skills': track(await cmd.skills()); break;
