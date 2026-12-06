@@ -211,6 +211,7 @@ export interface DashDeps {
   approve?: { node: string; entry: string; cwd: string; env: NodeJS.ProcessEnv; spawn?: typeof import('node:child_process').spawn };
   /** Where the message "the run continues in process N" goes once the terminal is given back (stderr). */
   err?: (s: string) => void;
+  mergeInstructions?: (runId: string) => Promise<string[]>;
 }
 
 /** One `taskquoin approve` started from this dashboard and what the store says it did. */
@@ -269,11 +270,12 @@ export async function runDashboard(d: DashDeps): Promise<number> {
     let form: { f: ApprovalForm; runId: string } | undefined;
 
     let loopError: string | undefined; // set by guard(): the footer says the read failed until a poll sees a change
+    const merges = new Map<string, string[]>();
     const draw = (): void => {
       if (closed) return;
       fitViewer();
       const m = watcher.model();
-      screen.draw(renderDashboard(loopError !== undefined && m.readError === undefined ? { ...m, readError: loopError } : m, ui, caps, now()));
+      screen.draw(renderDashboard(loopError !== undefined && m.readError === undefined ? { ...m, readError: loopError } : m, { ...ui, mergeInstructions: m.selected && merges.get(m.selected.runId) }, caps, now()));
     };
     /** A key, a poll or a resize that throws keeps the last frame and says the read failed: the dashboard never dies of it. */
     const guard = (f: () => void): void => {
@@ -360,9 +362,13 @@ export async function runDashboard(d: DashDeps): Promise<number> {
         if (!read) throw new Error(t(gate === 'plan' ? 'reading.changed.plan' : 'reading.changed.commit'));
         const child = spawnApprove({ ...d.approve!, runId, gate, expect, as, read });
         s.child = child; s.alive = true; s.outcome = { kind: 'started', pid: child.pid };
-        void child.exited.then((r) => {
+        void child.exited.then(async (r) => {
           const was: Outcome['kind'] = s.outcome.kind;
           finish(s, r);
+          if (s.gate === 'commit' && s.outcome.kind === 'approved' && d.mergeInstructions) {
+            const lines = await d.mergeInstructions(s.runId).catch(() => []);
+            if (lines.length) merges.set(s.runId, lines);
+          }
           if (!closed) guard(() => { notify(s, was !== 'approved' && s.outcome.kind === 'approved'); draw(); });
         });
       } catch (e) {

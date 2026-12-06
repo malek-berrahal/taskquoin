@@ -181,7 +181,6 @@
   "workflow.report.resumeLabel": "Hervat het:",
   "workflow.report.bindingPlan": "(plan sha256 {hash})",
   "workflow.report.bindingTree": "(git-tree {hash})",
-  "workflow.report.committed": "Commit {commit} op {branch} — voeg het zelf samen wanneer u klaar bent (er is niets gepusht).",
   "workflow.switchBranch": "schakel eerst over naar {branch}",
   "workflow.configChanged": "taskquoin.yaml is gewijzigd sinds de run begon — start een nieuwe run",
   "workflow.usage.run": "gebruik: taskquoin run \"<verzoek>\"",

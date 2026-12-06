@@ -181,7 +181,6 @@
   "workflow.report.resumeLabel": "Riprendilo:",
   "workflow.report.bindingPlan": "(sha256 del plan {hash})",
   "workflow.report.bindingTree": "(albero git {hash})",
-  "workflow.report.committed": "Commit {commit} su {branch} — fai il merge tu stesso quando sei pronto (nulla è stato inviato).",
   "workflow.switchBranch": "passa prima a {branch}",
   "workflow.configChanged": "taskquoin.yaml è cambiato dall'avvio del run — avvia un nuovo run",
   "workflow.usage.run": "uso: taskquoin run \"<richiesta>\"",

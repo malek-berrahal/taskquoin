@@ -181,7 +181,6 @@
   "workflow.report.resumeLabel": "Fortsetzen:",
   "workflow.report.bindingPlan": "(sha256 des Plans {hash})",
   "workflow.report.bindingTree": "(Git-Tree {hash})",
-  "workflow.report.committed": "Commit {commit} auf {branch} — führe den Merge selbst durch, wenn du bereit bist (es wurde nichts gepusht).",
   "workflow.switchBranch": "wechsle zuerst zu {branch}",
   "workflow.configChanged": "taskquoin.yaml hat sich seit dem Start des Runs geändert — starte einen neuen Run",
   "workflow.usage.run": "Verwendung: taskquoin run \"<Anfrage>\"",

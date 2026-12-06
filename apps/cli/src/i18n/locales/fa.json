@@ -181,7 +181,6 @@
   "workflow.report.resumeLabel": "ادامه دهید:",
   "workflow.report.bindingPlan": "(plan sha256 {hash})",
   "workflow.report.bindingTree": "(git tree {hash})",
-  "workflow.report.committed": "{commit} روی {branch} commit شد — وقتی آماده بودید خودتان merge کنید (چیزی push نشد).",
   "workflow.switchBranch": "ابتدا به {branch} بروید",
   "workflow.configChanged": "taskquoin.yaml از زمان شروع اجرا تغییر کرده — یک اجرای جدید شروع کنید",
   "workflow.usage.run": "نحوهٔ استفاده: taskquoin run \"<درخواست>\"",

@@ -546,8 +546,13 @@ If you are satisfied, approve with the hash from `status`:
 ```shell
 $ taskquoin approve run-20261122T132108-d17040 commit --expect 909645eeb0a1 --as you
 Run run-20261122T132108-d17040 — completed at done (attempt 1, branch taskquoin/run-20261122T132108-d17040)
-Committed a3c6b801de5f4356750f53870557e2fdd19958ee on taskquoin/run-20261122T132108-d17040 — merge it yourself when ready (nothing was pushed).
+Commit a3c6b801de5f created on branch taskquoin/run-20261122T132108-d17040. Nothing was pushed.
+To bring it into main, type:
+  git switch main
+  git merge --ff-only taskquoin/run-20261122T132108-d17040
 ```
+
+In a terminal, a question follows these lines: see [Step 9](#step-9-merge-the-result).
 
 `approve … commit` must be run while the repository is on the run's branch (`taskquoin/<run>`); otherwise it answers
 `switch to taskquoin/<run> first`. Taskquoin re-reads the working tree before committing. If anything changed since you
@@ -589,8 +594,26 @@ The trailers are the audit trail, in the commit itself:
 
 ## Step 9: merge the result
 
-Taskquoin **never pushes** and never merges into your branch. The commit is on `taskquoin/<run>`, the branch you are
-on. Merge it yourself, or open a pull request from it:
+Taskquoin **never pushes**. The commit is on `taskquoin/<run>`, the branch you are on. At the end of the run, Taskquoin
+prints the two exact commands that bring it into the branch you started from (`main` here). In a terminal, it then
+offers to run them for you:
+
+```text
+Yes runs these two commands here, without your git hooks. Nothing is pushed. Need your hooks? Choose No and type the commands yourself.
+  Merge into main?
+  › 1. No, later
+    2. Yes, merge here (local, nothing is pushed)
+  ↑↓ choose · Enter confirm · Esc: No, later
+```
+
+- **No, later** is selected first: Enter alone, Esc and Ctrl+C change nothing. The two commands stay on screen.
+- **Yes** runs exactly `git switch main` then `git merge --ff-only taskquoin/<run>`, in this folder. Nothing is pushed.
+- The question is asked only when the merge is a fast-forward and your folder is clean. Otherwise nothing is done:
+  Taskquoin says why (uncommitted changes, `main` received other commits, a branch that no longer exists) and prints
+  the two commands.
+- In a script or a pipe, nothing is asked and nothing is merged: the two commands are printed.
+
+Typed by hand, the same merge is:
 
 ```shell
 $ git switch main
@@ -598,9 +621,12 @@ $ git merge --ff-only taskquoin/run-20261122T132108-d17040
 $ npm test
 ```
 
+You can also open a pull request from `taskquoin/<run>` instead.
+
 > [!WARNING]
-> Taskquoin does not run your repository's commit hooks, because they could contain code the agent modified. Run your
-> hooks, linters and CI yourself when you merge.
+> Taskquoin runs git without your repository's hooks, because they could contain code the agent modified. That is
+> true of its commit and of the merge it offers. If you rely on hooks (`post-merge`, `post-checkout`), choose
+> `No, later` and type the two commands yourself. Run your linters and CI as for any merge.
 
 `taskquoin/<run>` branches are yours: delete them when you do not need them (`git branch -d taskquoin/<run>`).
 

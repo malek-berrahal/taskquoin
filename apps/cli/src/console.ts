@@ -66,6 +66,12 @@ export interface ConsoleCommands {
   approver?(): string | undefined;
   /** The run as the approval screen shows it (already neutralised, shownRun) and the accepted risks in force. */
   approval(run: string): { run: RunView<Neutral>; acceptedRisks: string[] } | undefined;
+  /**
+   * After a command that may have completed the run: the end of the run (ADR-0020) — the two exact git commands, and
+   * at a terminal (`choose` given) the local merge offered as a choice whose default does nothing. A run that is not
+   * completed: nothing.
+   */
+  end?(run: string, choose?: (m: ChoiceModel) => Promise<number>): Promise<number>;
 }
 /** Where the approval screen is drawn when the caller gives no terminal facts: no colour, UTF-8, 80 columns. */
 const PLAIN: Caps = { interactive: false, cursor: false, colorDepth: 0, charset: 'utf8', theme: 'dark', motion: false, plain: false, columns: 80, rows: 24 };
@@ -322,7 +328,7 @@ export type { SquadMember };
  * what came from config, gates or skill files — never a translated message.
  */
 export function squadOf(agents: Record<string, { runtime: string; provider?: string; model?: string }>,
-  gateOf: (id: string) => GateVerdict, testerReady: boolean): SquadMember<Neutral>[] {
+  gateOf: (id: string) => GateVerdict, testerReady: boolean | 'tests-failed' | 'tests-untried'): SquadMember<Neutral>[] {
   return shownSquad(projectSquad(agents, gateOf, testerReady)).view;
 }
 /** The V2 home screen as one string (the lines of `renderHome`). */
@@ -431,6 +437,8 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
     io.out(choiceSummary(m, index, caps));
     return index;
   };
+  /** A run that completed: the two git commands; at a terminal, the local merge offered (a script is never asked). */
+  const ended = async (r: string): Promise<void> => { if (cmd.end) track(await cmd.end(r, io.terminal ? choose : undefined)); };
   const diffOf = (r: string): string | undefined => (cmd.artifacts?.(r) ?? []).filter(a => /^diff-\d+$/.test(a)).sort((a, b) => Number(a.slice(5)) - Number(b.slice(5))).at(-1);
   const show = async (r: string, artifact: string | undefined): Promise<void> => {
     const sha = artifact && cmd.artifactSha?.(r, artifact);
@@ -515,6 +523,7 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
         out: (l) => io.out(l), fail,
         approve: async (expect, mark) => { const code = await cmd.approve(r, gate, expect, viaConsole, mark); track(code); return code; },
       });
+      if (outcome === 'approved') await ended(r);
       return outcome === 'eof' ? 'eof' : outcome === 'approved';
     }
     const p = cmd.pending(r); // re-read right before showing it: what is shown is what can be approved
@@ -546,6 +555,7 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
     if (now.binding !== p.binding || (name && displaySha && cmd.artifactSha?.(r, name) !== displaySha)) { fail(t(gate === 'commit' ? 'console.treeChanged' : 'console.planChanged')); return false; }
     const displayed: ReadRecord | undefined = name && displaySha ? { name, sha: displaySha, binding: p.binding, state: 'displayed' } : undefined;
     const code = await cmd.approve(r, gate, hash, viaConsole, displayed); track(code);
+    if (code === 0) await ended(r);
     return code === 0;
   };
 
@@ -640,6 +650,7 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
       case 'resume': {
         const r = needRun(); if (!r) break;
         const code = await cmd.resume(r); track(code);
+        if (code === 0) await ended(r);
         if (code === 0 && (await gateQuestion(r)) === 'eof') return exit();
         break;
       }

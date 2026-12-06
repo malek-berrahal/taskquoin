@@ -59,6 +59,8 @@ export function shownSquad(squad: readonly SquadMember<string>[]): Shown<SquadMe
     switch (m.noteKind) {
       case 'absent': note = own(t('console.squad.absent', { runtime: raw(m.detail ?? '') })); break;
       case 'tester': note = own(t('console.squad.testerUnavailable')); break;
+      case 'tests-untried': note = own(t('console.squad.testsUntried')); break;
+      case 'tests': note = own(t('console.squad.testsFailed')); break;
       case undefined: note = m.note === undefined ? undefined : cut(raw(m.note)); break; // no code: all of it is raw
       default: note = cut(raw(m.detail ?? m.note ?? ''));
     }

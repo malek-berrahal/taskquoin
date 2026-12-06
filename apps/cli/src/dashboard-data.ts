@@ -222,7 +222,7 @@ function lockPid(store: RepoStore, id: string): number | undefined {
 
 const BINDING_RE = /^[0-9a-f]{40,64}$/;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const OPTIONAL_STRINGS = ['request', 'reason', 'branch', 'commit', 'reviewedTree'] as const;
+const OPTIONAL_STRINGS = ['request', 'reason', 'branch', 'startBranch', 'commit', 'reviewedTree'] as const;
 
 /**
  * state.json of run `id` (its directory), read now, and its shape: the one check between the store and every reader

@@ -103,6 +103,40 @@ Prints the state of the machine and certifies every agent of the configuration:
 | `0` | every agent can run |
 | `1` | at least one agent is refused, its runtime is not installed, or one of its skills is unusable |
 
+#### `doctor --tests`
+
+```console
+$ taskquoin doctor --tests
+Trying your tests in the isolated copy (no network, no personal files, no agent):
+  $ vendor/bin/phpunit
+  ✖ failed (exit 2) in 14 s — 212 tests, 38 errors
+  First lines of the error:
+    SQLSTATE[HY000] [2002] Connection refused
+The isolated copy has no network and no local database: tests that connect to one always fail there.
+Choose a command that works without network, in taskquoin.yaml. It is now:
+  verify:
+    command: vendor/bin/phpunit
+Suggestion for verify.command, from the test suites in phpunit.xml.dist (not tried):
+  vendor/bin/phpunit --testsuite unit
+Guide: docs/guides/verify-and-red-proof.md
+```
+
+Runs `verify.command` once in the **same clean room as Verify** (bubblewrap, no network, HOME hidden, `.git` and the
+inherited dependency directories read-only, secret files masked), on the working tree as it is now (tracked files and
+new files that git does not ignore). No agent is called. It prints the real exit code, the duration, the counts when
+the runner's own summary gives them (PHPUnit, node:test, Jest, Vitest, pytest, Maven; none otherwise) and, on a
+failure, the first error lines, neutralised. For a PHP project it reads the suite names of `phpunit.xml` or
+`phpunit.xml.dist` and suggests `vendor/bin/phpunit --testsuite <name>`: a suggestion, never tried.
+
+The result is kept in the control store (outside the repository): while the last try of the current `taskquoin.yaml`
+failed, `doctor` and the console show the Tester `blocked`. `taskquoin init` offers to try the tests in a terminal
+(`No, later` is selected first).
+
+| Exit | When |
+|---|---|
+| `0` | the tests passed in the clean room |
+| `1` | they failed, could not run, no test command is set, the sandbox is missing, or the repository has no commit |
+
 ### `upgrade`
 
 ```console
@@ -355,8 +389,19 @@ gate; after the commit approval it commits exactly the approved tree on the run'
 ```console
 $ taskquoin approve run-20261122T132603-7b8841 commit --expect 909645eeb0a1 --as "Your Name"
 Run run-20261122T132603-7b8841 — completed at done (attempt 1, branch taskquoin/run-20261122T132603-7b8841)
-Committed 2f78acc5f97ab34e7ac8bebdda97c1fa259273e1 on taskquoin/run-20261122T132603-7b8841 — merge it yourself when ready (nothing was pushed).
+Commit 2f78acc5f97a created on branch taskquoin/run-20261122T132603-7b8841. Nothing was pushed.
+To bring it into main, type:
+  git switch main
+  git merge --ff-only taskquoin/run-20261122T132603-7b8841
 ```
+
+When the run completes (commit approval, or `resume`), the two lines are the exact commands that bring the commit into
+the branch the run started from. In a terminal Taskquoin then offers to run them: `Merge into main?`, with
+`No, later` selected first (no effect; Esc and Ctrl+C give it too) and `Yes, merge here (local, nothing is pushed)`.
+Yes switches to that branch and fast-forwards it, without the repository's git hooks; nothing is pushed. It is not
+offered, and nothing is done, when the folder is not clean, the branch received other commits (not a fast-forward) or
+no longer exists, or the run did not record it (older runs); the reason is printed with the two commands. In a script
+or a pipe nothing is asked.
 
 ![taskquoin approve](../assets/screens/en/approve.svg)
 

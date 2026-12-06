@@ -130,7 +130,7 @@ taskquoin status <run>                   # shows the exact approve command and h
 taskquoin show <run> plan                # read the plan
 taskquoin approve <run> plan --expect <hash> --as you
 taskquoin show <run> diff-1              # read the exact diff (and verify-1, red-1, review-1)
-taskquoin approve <run> commit --expect <hash> --as you   # commit on taskquoin/<run>; merge it yourself
+taskquoin approve <run> commit --expect <hash> --as you   # commit on taskquoin/<run>, then the 2 git commands to merge it
 ```
 
 ![Approving the plan, then the commit](docs/assets/screens/en/approve.svg)

@@ -224,6 +224,16 @@ export const steps: StepDef<World>[] = [
   { re: s(`aucun agent n'a été appelé`), fn: (w) => assert.deepEqual(w.calls(), [], 'a runtime was called before the refusal') },
   { re: s(`aucune branche de run n'existe`), fn: (w) => assert.equal(w.git('branch', '--list', 'taskquoin/*').trim(), '') },
   { re: s(`le dernier commit contient le fichier "(.+)"`), fn: (w, f) => assert.ok(w.git('show', '--name-only', '--format=', 'HEAD').split('\n').includes(f)) },
+  // The end of a run (wave 3b, ADR-0020): in a script, the two exact git commands, and nothing merged.
+  { re: s(`la sortie donne les deux commandes git qui ramènent le commit dans la branche de départ`), fn: (w) => {
+    const lines = (w.last?.stdout ?? '').split('\n');
+    for (const l of [`To bring it into ${w.initialBranch}, type:`, `  git switch ${w.initialBranch}`, `  git merge --ff-only taskquoin/${w.runId}`]) assert.ok(lines.includes(l), `${l}\n${w.last?.stdout}`);
+    assert.doesNotMatch(w.last?.stdout ?? '', /merge it yourself|Merge into/, 'a script is never asked');
+  } },
+  { re: s(`la branche de départ n'a pas bougé`), fn: (w) => {
+    assert.equal(Number(w.git('rev-list', '--count', w.initialBranch!).trim()), w.commitsAtStart, 'the start branch moved');
+    assert.equal(w.git('rev-parse', '--abbrev-ref', 'HEAD').trim(), `taskquoin/${w.runId}`, 'still on the run branch');
+  } },
   { re: s(`la commande échoue avec un message contenant "(.+)"`), fn: (w, text) => {
     assert.notEqual(w.last?.status, 0); assert.ok(`${w.last?.stdout}${w.last?.stderr}`.includes(text), `${w.last?.stdout}\n${w.last?.stderr}`);
   } },

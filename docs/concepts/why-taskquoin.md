@@ -179,7 +179,8 @@ first pilot, the whole run took about 8 min 30 s, of which about 5 min was spent
 - **Verify fails closed.** Tests that need the network, HOME files or secret files fail. Tests that rely on ignored
   files other than the dependency directories fail until you list them under `verify.inherit`. Build outputs are
   rebuilt from scratch ([ADR-0013](../adr/0013-tree-based-governance.md), [ADR-0014](../adr/0014-verify-in-a-clean-room.md)).
-- **Repository commit hooks are not run** by Taskquoin; run them yourself when you merge.
+- **Repository git hooks are not run** by Taskquoin, for its commit and for the local merge it offers; when you need
+  them, type the two merge commands yourself.
 - **Each runtime update needs a re-measure.** Until the live suites re-measure the new version, its agents are refused.
   The Claude Code 2.1.327 re-measure reports a cost between $0.018 and $0.213 API-equivalent per suite
   ([evidence][L327]).

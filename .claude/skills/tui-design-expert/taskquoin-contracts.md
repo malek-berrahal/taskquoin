@@ -20,7 +20,8 @@ what is here or computed live; anything else is "unknown".
 - `artifacts`: name → sha256. Names: `memory, plan, challenge-<id>, challenge, workspace-baseline, implement-N,
   ignored-N, verify-N, red-N, diff-N, review-N-<id>, review-N`.
 - `approvals[node]` = `{ approvedBy, at, binding }`; `lastVerify` = `{ passed, exitCode, treeChanged }`;
-  `lastVerdict` = `APPROVE | CHANGES_REQUESTED`; `branch` = `taskquoin/<runId>`; `commit` = the sha once committed.
+  `lastVerdict` = `APPROVE | CHANGES_REQUESTED`; `branch` = `taskquoin/<runId>`; `startBranch` = the name of the
+  branch the run started from (absent on a detached HEAD and in older runs); `commit` = the sha once committed.
 
 ## Events (`runs/<runId>/events.jsonl`)
 

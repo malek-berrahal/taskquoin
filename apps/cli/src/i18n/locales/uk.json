@@ -183,7 +183,6 @@
   "workflow.report.resumeLabel": "Продовжити:",
   "workflow.report.bindingPlan": "(sha256 плану {hash})",
   "workflow.report.bindingTree": "(дерево git {hash})",
-  "workflow.report.committed": "Коміт {commit} у {branch} — злийте його самі, коли будете готові (нічого не надіслано).",
   "workflow.switchBranch": "спершу перемкніться на {branch}",
   "workflow.configChanged": "taskquoin.yaml змінився після початку запуску — почніть новий запуск",
   "workflow.usage.run": "використання: taskquoin run \"<запит>\"",

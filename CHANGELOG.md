@@ -19,6 +19,12 @@
   plan gate or enter the displayed word at the commit gate. Plain console sessions retain `/show` and hash
   confirmation. Scripts still use `--expect`.
 
+- **The local merge, offered at the end of a run** (owner decision, ADR-0020): a run records the name of the branch it started from. Once the commit is approved and created, Taskquoin prints the two exact commands that bring it into that branch (`git switch <branch>`, `git merge --ff-only taskquoin/<run>`). In a terminal (`taskquoin approve`, `taskquoin resume`, the console) it then asks `Merge into <branch>?`: `No, later` is selected first and does nothing; `Yes, merge here (local, nothing is pushed)` runs exactly those two commands, without the repository's git hooks. Nothing is asked, and nothing is done, when the folder is not clean, the branch received other commits, it no longer exists or was not recorded (older runs): the reason and the two commands are printed. A script or a pipe is never asked. Taskquoin still never pushes.
+- **`taskquoin doctor --tests`**: your `verify.command` tried once in the same clean room as Verify (no network, HOME hidden), on the working tree, with no agent. It prints the real exit code, the duration, the counts the runner states and the first error lines (neutralised); on a failure, that the clean room has no network and no local database, and where `verify.command` is set. For PHP it suggests `vendor/bin/phpunit --testsuite <name>` from the suites of `phpunit.xml(.dist)`, never tried. `taskquoin init` offers to try the tests (`No, later` first) and prints the PHP suggestion. While the last try of the current configuration failed, the squad's Tester shows `blocked` in `doctor` and the console (the result is kept in the control store, outside the repository).
+
+### Changed
+- "merge it yourself" is gone from the end of a run, `status` and the docs: the two exact git commands replace it.
+
 ## 2026.12.1 — 2026-12-05
 
 ### Added

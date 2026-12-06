@@ -23,7 +23,7 @@ A **run** is one governed pass of the `feature-governed` workflow for one reques
 |---|---|---|
 | `running` | Taskquoin is driving the workflow | wait |
 | `waiting-approval` | stopped at a human gate | review, then `taskquoin approve` |
-| `completed` | committed on the run's branch | merge it yourself when ready (nothing is pushed) |
+| `completed` | committed on the run's branch | type the two commands printed (`git switch <start branch>`, `git merge --ff-only taskquoin/<run>`), or choose Yes when a terminal offers the local merge (nothing is pushed) |
 | `failed` | an agent ended abnormally or its gate refused it (the reason is printed) | fix the cause, start a new run |
 | `needs-human` | Taskquoin stopped for a decision it will not take: tests still failing after the allowed attempts, review still requesting changes, a refusal by Verify, protected configuration changed, a diff too large to review, submodules, dependencies changed during the run | read the reason, decide, start a new run |
 | `interrupted` | an adapter failed (git, the store, a provider timeout) and the state was saved; or the Taskquoin process running it was killed (Ctrl+C, a closed terminal, SIGKILL): its state still says `running` but its lock names a dead process, so `status` shows `interrupted` with the reason `process gone (the run was killed)` | `taskquoin resume <run>`: it continues at the same node, approvals kept |
@@ -252,6 +252,7 @@ you, not writable by group or others, and not inside the repository; otherwise i
 | `inheritedRoots` | the dependency directories Verify inherits, fixed at the first implementation |
 | `judged` | judges' answers already obtained, so a resume never asks or pays twice |
 | `branch`, `base`, `commit` | the run's branch, the commit it started from, and the commit created |
+| `startBranch` | the name of the branch the run started from, for the merge offered at the end (absent on a detached HEAD and in runs started by an earlier version) |
 | `configDigest`, `proseLanguage` | digest of `taskquoin.yaml` at the start; the language of the agents' prose (absent for English) |
 | `history` | `{ node, outcome, at }` per step |
 
