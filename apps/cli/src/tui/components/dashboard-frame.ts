@@ -26,7 +26,7 @@ import { barKeys } from '../keymap.ts';
 
 export type Focus = 'pipeline' | 'approvals' | 'runs' | 'agents' | 'events';
 /** The approval center on screen: the form draws itself (dashboard-approve.ts) within the rows it is given. */
-export interface CenterScreen { render(caps: Caps, height: number): string[]; /** `form` while a field is typed, `stale`, else `closed` (what its key bar names). */ state?: () => 'form' | 'stale' | 'closed' }
+export interface CenterScreen { render(caps: Caps, height: number): string[]; /** `unread` (read it first), `choice` (the plan's question), `form` while a field is typed, `stale`, else `closed` (what its key bar names). */ state?: () => 'unread' | 'choice' | 'form' | 'stale' | 'closed' }
 /**
  * `approveHere`: this dashboard can approve (the approval center, `p`); else the Approvals panel names /approve and
  * taskquoin approve. `quit`: the question asked when quitting while a `taskquoin approve` process still runs.
@@ -288,7 +288,8 @@ function quitBox(q: NonNullable<UiState['quit']>, caps: Caps): string[] {
   return panel({ title: fold(t('dashboard.quit.title')), body, width: w, height: body.length + 2, focused: true }, caps);
 }
 
-function boxOver(frame: string[], box: string[], caps: Caps): string[] {
+/** `box` centred over the rows between the first and the last line of `frame` (the help overlay, the quit question). */
+export function boxOver(frame: string[], box: string[], caps: Caps): string[] {
   const midH = caps.rows - 2;
   const shown = box.slice(0, midH);
   const top = 1 + Math.floor((midH - shown.length) / 2);
@@ -309,7 +310,7 @@ export function renderDashboard(m: DashboardModel, ui: UiState, caps: Caps, now:
       // the run's top bar, then the centre: the keyboard belongs to the form (no help overlay there)
       // the last row is the centre's key bar: its keys in its state, and the reminder that none approves on its own
       const top = topBar(m, caps);
-      const bar = renderFooter(barKeys('center', caps, ui.center.state?.() ?? 'form'), t('dashboard.help.hash'), caps);
+      const bar = renderFooter(barKeys('center', caps, ui.center.state?.() ?? 'form'), t('reading.help.noKey'), caps);
       lines = mode === 'narrow' ? [top, ...ui.center.render(caps, caps.rows - 2), bar] : [top, '', ...ui.center.render(caps, caps.rows - 3), bar];
     }
     if (ui.help && ui.screen !== 'center') lines = overlay(lines, ui, caps);

@@ -6,6 +6,7 @@
  * bubblewrap with no network, .git and the inherited dependency dirs read-only, HOME hidden, secrets masked.
  * Approvals name the gate and the expected hash; a per-run lock serialises concurrent CLI calls (Codex R4 N4).
  */
+import { wordLine, type ReadRecord } from './approve-reading.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, linkSync, lstatSync, renameSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
@@ -431,6 +432,7 @@ function report(c: CliContext, s: RunState, o: { tail?: boolean } = {}): string[
     c.out(`  ${labels[1]}${inConsole ? '/approve' : `taskquoin approve${run}`}`); // i18n-ok: command to type
     c.out(`  ${' '.repeat(width)}${gate === 'plan' ? t('workflow.report.bindingPlan', { hash: p.binding }) : t('workflow.report.bindingTree', { hash: p.binding })}`);
     // The fingerprint alone on the last line, no indent, no punctuation: a double click selects it, to paste at the prompt.
+    if (gate === 'commit') tail.push(`  ${wordLine(p.binding)}`);
     tail.push(`  ${t(gate === 'plan' ? 'workflow.report.fingerprintPlan' : 'workflow.report.fingerprintTree')}`, n(p.binding.slice(0, 12)));
   }
   if (s.status === 'interrupted') c.out(`  ${labels[2]}${c.onEvent ? '/resume' : `taskquoin resume ${n(s.runId)}`}`); // i18n-ok: command line to type
@@ -487,7 +489,7 @@ export function resolveRun(c: CliContext, a: string | undefined, b: string | und
   return [waiting ?? ids[0], a];
 }
 
-export async function cmdApprove(c: CliContext, git: GitWorkspace, runId: string | undefined, gate: string | undefined, expect: string | undefined, as: string | undefined, ask?: (q: string) => Promise<string>): Promise<number> {
+export async function cmdApprove(c: CliContext, git: GitWorkspace, runId: string | undefined, gate: string | undefined, expect: string | undefined, as: string | undefined, ask?: (q: string) => Promise<string>, read?: ReadRecord): Promise<number> {
   // In a terminal the gate and the hash can be left out: the waiting gate is shown and its 12 characters retyped.
   const s0 = runId ? loadRunState<RunState>(c.store, runId) : undefined; const p0 = s0 ? pendingApproval(s0) : undefined;
   if (p0 && !gate) gate = gateWord(p0.node);
@@ -509,8 +511,14 @@ export async function cmdApprove(c: CliContext, git: GitWorkspace, runId: string
       const s0 = loadRunState<RunState>(c.store, runId)!;
       const problem = await checkRunContext(c, git, s0); if (problem) throw new Error(problem);
       const node = GATE[gate];
+      if (read) {
+        const name = gate === 'plan' ? 'plan' : `diff-${s0.attempts}`;
+        if (read.name !== name || !read.sha || s0.artifacts?.[name] !== read.sha || pendingApproval(s0)?.binding !== read.binding) {
+          throw new Error(t(gate === 'plan' ? 'reading.changed.plan' : 'reading.changed.commit'));
+        }
+      }
       const s1 = approve(s0, node, as.trim(), new Date(), expect.replace(/\s+/g, '').toLowerCase());
-      appendEvent(c.store, runId, { type: 'approval', node, approvedBy: as.trim(), binding: s1.approvals[node]!.binding });
+      appendEvent(c.store, runId, { type: 'approval', node, method: read?.state === 'read' ? 'viewer' : 'expect', approvedBy: as.trim(), binding: s1.approvals[node]!.binding });
       return advance(s1, deps(c, s1, git));
     });
     report(c, s); return exitFor(s);

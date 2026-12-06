@@ -347,7 +347,7 @@ Approve it:  taskquoin approve run-20261122T132108-d17040 plan --expect 964c04e0
 `964c04e09ebe` là phần đầu của SHA-256 của tệp kế hoạch bạn vừa đọc. Phê duyệt không có nghĩa là "tôi phê duyệt run này"; nó có nghĩa là "tôi phê duyệt **kế hoạch có hash là 964c04e09ebe**". Nếu kế hoạch có thể thay đổi giữa lúc bạn đọc và lúc bạn phê duyệt (một lần thử lại, một tiến trình khác, một công cụ bị xâm nhập), hash sẽ không còn khớp và Taskquoin sẽ từ chối. Đó cũng là điều commit ghi lại, nên sau này bất kỳ ai cũng có thể kiểm toán xem một người đã phê duyệt điều gì.
 
 > [!NOTE]
-> `--expect` không phải là mật khẩu. Nó là bằng chứng rằng bạn đã xem artifact mà hệ thống sắp xử lý: bạn sao chép nó từ `status` sau khi đọc. Trong [console](../getting-started/console.md), bạn gõ lại nó để xác nhận.
+> Trong thiết bị đầu cuối, `taskquoin approve` mở tài liệu đang chờ phê duyệt. Đọc toàn bộ kế hoạch rồi chọn phê duyệt. Để duyệt commit, hãy đọc mọi tệp trong diff và nhập từ hiển thị.
 
 Phê duyệt:
 
@@ -520,7 +520,7 @@ $ taskquoin dashboard
 
 Nhấn `d` để đọc diff: `/` để tìm, `n` và `N` để nhảy giữa các kết quả, và một tệp được tính là đã đọc khi bạn cuộn đến cuối.
 
-Nhấn `p` để mở trung tâm phê duyệt. Không phím nào tự phê duyệt: bạn nhập tên, rồi gõ lại 12 ký tự của hash. Thoát bằng `q`; lần chạy đã được duyệt vẫn tiếp tục. [Hướng dẫn Dashboard (bằng tiếng Anh)](../guides/dashboard.md).
+[Hướng dẫn Dashboard (bằng tiếng Anh)](../guides/dashboard.md).
 
 Nhấn `s` để xem đội đang làm việc: Archi (kế hoạch), Bino (mã, với tệp đang viết và `+/−` của nó) và Pipo (phản biện), bước thật của lần chạy và nhật ký. Console (`taskquoin`) hiển thị cùng đội đó bên dưới một lần chạy khi nó đang làm việc.
 

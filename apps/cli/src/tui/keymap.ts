@@ -9,7 +9,7 @@
 import { t } from '../i18n/index.ts';
 import type { Caps } from './caps.ts';
 
-export type Page = 'main' | 'squad' | 'viewer' | 'center' | 'console';
+export type Page = 'main' | 'squad' | 'viewer' | 'reader' | 'center' | 'console';
 export interface KeyEntry {
   keys: string;
   /** The same key where the terminal has no UTF-8 (arrows). */
@@ -70,8 +70,29 @@ export const KEYMAP: Record<Page, readonly KeyEntry[]> = {
     { keys: '?', label: help, bar: { order: 6 } },
     { keys: 'q Esc', label: () => t('dashboard.help.back'), bar: { order: 7, label: () => t('dashboard.viewer.key.back') } },
   ],
-  /** The approval centre: while its form is open every other key is typed text, and no key approves on its own. */
+  /** The reader opened by `/plan`, `/diff` and `taskquoin view` (its own process): the viewer's keys without the dashboard's `d` and `v`; `p` closes it and opens the approval form. */
+  reader: [
+    { keys: 'j k', label: () => t('dashboard.help.move'), bar: { order: 1, label: () => t('dashboard.viewer.key.scroll') } },
+    { keys: 'g G', label: () => t('dashboard.help.ends') },
+    { keys: 'PgUp PgDn', label: () => t('dashboard.help.page') },
+    { keys: '/', label: () => t('dashboard.help.search'), bar: { order: 3, label: () => t('dashboard.viewer.key.search') } },
+    { keys: 'n N', label: () => t('dashboard.help.fileMatch'), bar: { order: 2, label: () => t('dashboard.viewer.key.file') }, when: ['reading'] },
+    { keys: 'n N', label: () => t('dashboard.help.fileMatch'), bar: { order: 2, label: () => t('dashboard.viewer.key.match') }, when: ['searching'] },
+    { keys: 'w', label: () => t('dashboard.help.wrap'), bar: { order: 4, label: () => t('dashboard.viewer.key.wrap') } },
+    { keys: 'p', label: () => t('reading.key.approve'), bar: { order: 5, label: () => t('dashboard.viewer.key.approval') } },
+    { keys: '?', label: help, bar: { order: 6 } },
+    { keys: 'q Esc', label: () => t('dashboard.help.back'), bar: { order: 7, label: () => t('dashboard.viewer.key.back') } },
+  ],
+  /**
+   * The approval centre: no single key approves. `unread`: the artifact was not read to the end here, `d` opens it;
+   * `choice`: the plan was read, the arrows choose and Enter alone confirms; `form`: a name or the code word is typed.
+   */
   center: [
+    { keys: 'd', label: () => t('keymap.read'), bar: { order: 1 }, when: ['unread'] },
+    { keys: 'Esc', label: () => t('console.gate.later'), bar: { order: 2 }, when: ['unread'] },
+    { keys: '↑↓', ascii: 'Up Down', label: () => t('keymap.choose'), bar: { order: 1 }, when: ['choice'] },
+    { keys: 'Enter', label: () => t('keymap.confirm'), bar: { order: 2 }, when: ['choice'] },
+    { keys: 'Esc', label: () => t('console.gate.later'), bar: { order: 3 }, when: ['choice'] },
     { keys: 'Enter', label: () => t('keymap.send'), bar: { order: 1 }, when: ['form'] },
     { keys: 'Esc', label: () => t('keymap.cancel'), bar: { order: 2 }, when: ['form'] },
     { keys: 'd', label: () => t('dashboard.frame.key.diff'), bar: { order: 1 }, when: ['stale'] },
@@ -79,8 +100,8 @@ export const KEYMAP: Record<Page, readonly KeyEntry[]> = {
   ],
   /** The console's prompt: what to type next, the action that waits first. */
   console: [
-    { keys: '/show plan', label: () => t('keymap.read'), bar: { order: 1 }, when: ['plan'] },
-    { keys: '/show', label: () => t('keymap.read'), bar: { order: 1 }, when: ['commit'] },
+    { keys: '/plan', label: () => t('keymap.read'), bar: { order: 1 }, when: ['plan'] },
+    { keys: '/diff', label: () => t('keymap.read'), bar: { order: 1 }, when: ['commit'] },
     { keys: '/approve', label: () => t('keymap.approve'), bar: { order: 2 }, when: ['plan', 'commit'] },
     { keys: '/dashboard', label: () => t('keymap.follow'), bar: { order: 3 }, when: ['plan', 'commit'] },
     { keys: '/', label: () => t('keymap.commands'), bar: { order: 1 }, when: ['idle'] },

@@ -2,7 +2,7 @@
 
 The Dashboard is a live screen for watching a run: where it is, what it waits for, which agents work, what the log says,
 and what the diff really contains before you approve it. It **reads** the control store and draws it; it never writes
-it. The one thing it can start — and only after you retype a hash — is the ordinary `taskquoin approve`, in a separate
+it. The one thing it can start — after you confirm approval in the approval center — is the ordinary `taskquoin approve`, in a separate
 process.
 
 - [What it is for](#what-it-is-for)
@@ -151,8 +151,9 @@ right with line numbers (old and new for a diff) and coloured `+` and `−` line
 
 ![The diff viewer, with the commit hash it is bound to](../assets/screens/en/dashboard-diff.svg)
 
-- **Read to the end.** A file counts as read once its last line was on screen. The side panel shows
-  `Read: <k> / <n> files` and `to the end: yes|no`; the approval center lists what you read in this session.
+- **Read to the end.** Every line of the plan or every file in the current diff must appear on screen.
+  Approval review wraps long lines by default. Jumping straight to the end can leave lines unread. The viewer
+  tracks coverage in this Dashboard session. Reads in the console do not carry over.
 - **The binding.** At the commit gate the header says which tree the diff belongs to: `tree waiting for approval
   <hash> ✔ current`.
 - **The stale marker.** If the tree waiting for approval, or the artifact itself, changes while the viewer is open, the
@@ -166,23 +167,16 @@ right with line numbers (old and new for a diff) and coloured `+` and `−` line
 The approval center is where the Dashboard hands your approval to Taskquoin. Open it with `p` (or `p` from a viewer)
 while the selected run waits at a gate.
 
-![The approval center: what is bound, what was read, and the field for the hash](../assets/screens/en/dashboard-approve.svg)
+1. Read the plan or every file of the current diff in the viewer. If you enter the approval center before reading,
+   open the viewer with `d`.
+2. The approver’s name defaults to `git config user.name` and can be edited. The Dashboard records it as
+   `<name> (via taskquoin dashboard)`.
+3. At the plan gate, move from **Later** to **Approve the plan** and press Enter. At the commit gate, type the
+   displayed word or a 12–64 digit hexadecimal prefix of the tree id. Press Enter separately. Input queued before
+   the form opens is ignored, and Enter bundled with other input cannot submit. Esc cancels.
+4. Taskquoin checks the pending binding after your final keystroke. If it changed, press `d` and read the new artifact.
 
-1. **Nothing approves on a key.** `y`, `Enter`, `Space` and every other key do nothing in the main view. Keys typed
-   before the center is on screen are ignored.
-2. **Your name** is asked once per session (not empty, 64 characters at most, never starting with `/` or `-`, no
-   control or invisible character) and recorded as `<name> (via taskquoin dashboard)`. It is never read from the system.
-3. **Retype the 12 characters** of the hash shown, one key at a time, then press `Enter`. A paste, or several keys in
-   one chunk, fills the field but never submits. A wrong hash clears the field and approves nothing; an empty field
-   cancels.
-4. **The binding is read again** from the store when the center opens, when the hash step starts, and after your last
-   keystroke. If the gate has gone, or its hash changed, nothing is sent: `Refused: the tree changed since it was
-   shown` (or `the plan`), then `Nothing was approved. Read the new diff: d`.
-5. **`Esc` cancels** at any step: `Cancelled: nothing was approved.` One exception: below 40 × 12 the center shows only
-   the too-small message and drops every key, `Esc`, `q` and `Ctrl-C` included — enlarge the terminal first; what
-   you had typed is still there.
-
-Once the hash is right, the Dashboard starts `taskquoin approve <run> <gate> --expect=<hash> --as="<name> (via taskquoin
+After you confirm, the Dashboard starts `taskquoin approve <run> <gate> --expect=<hash> --as="<name> (via taskquoin
 dashboard)"` **in a separate process** (no shell; detached; its output goes to a private log file, mode `0600` in a
 `0700` temporary directory, never to a pipe a closing Dashboard could break) — the same command you would type. All its
 checks apply as usual. Then the Dashboard only watches:
@@ -207,7 +201,7 @@ the run, the pid and the log path on stderr.
 
 - The Dashboard opens the control store **read-only**: it creates no directory, takes no lock, writes no file, and
   never opens a run's lock for writing. It stats files and reads one when its stamp changed, except for three reads
-  made on every 500 ms poll whatever the stamps say: while the approval center asks for the hash, that run's
+  made on every 500 ms poll whatever the stamps say: while the approval center asks for confirmation, that run's
   `state.json` (the binding, re-checked); while an approval started here waits to be recorded, that run's
   `state.json` and `events.jsonl`; while the selected run is running, its `lock` file (the pid whose process is
   checked).
@@ -220,8 +214,8 @@ the run, the pid and the log path on stderr.
 - At start-up, before its first frame, it runs the same host checks as the console: the runtimes' `--version` and
   `git rev-parse --show-toplevel` (the host probe), the sandbox check (`bwrap`), and `git branch --show-current` and
   `git status --porcelain`. After that it starts no process except `taskquoin approve`, and only from the approval
-  center after the hash was retyped.
-- Nothing it does on a timer, a poll or a resize can approve: only the retyped hash, at the Enter of the approval center.
+  center after the required reading and confirmation.
+- Nothing it does on a timer, a poll or a resize can approve: approval requires explicit confirmation in the center.
 
 ## Live updates
 
@@ -275,7 +269,7 @@ Measured by the test suite on the development machine; the tests assert a looser
 | a red `read failed HH:MM:SS` in the footer | the store could not be read at that time | the last good frame stays; it recovers on the next poll |
 | `N unreadable lines skipped` in Events | `events.jsonl` has lines that are not valid events (a line being written is normal) | none needed; `taskquoin show` for the artifacts |
 | `✖ changed since opened — d reloads` | the tree or artifact changed under the viewer | press `d` |
-| `Refused: … changed since it was shown` | the gate changed between the screen and your Enter | read again with `d`, retype the new hash |
+| `Refused: … changed since it was shown` | the gate changed between the screen and your Enter | read again with `d`, then confirm the current approval |
 | `No longer waiting — approved or changed elsewhere` | someone approved from another terminal | nothing to approve here |
 | `taskquoin approve refused (exit N)` | the separate process refused (for example the run is busy) | read the lines shown; nothing was approved |
 

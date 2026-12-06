@@ -63,7 +63,7 @@ Fonctionnalité: Console interactive — les mêmes commandes, approuvées par u
     Et la sortie contient "APPROVE"
     Et la sortie contient "agents never commit"
     Et la sortie contient "Read this session"
-    Et la sortie contient "✔ diff-1"
+    Et la sortie contient "▤ diff-1"
     Et la sortie contient "alice (via taskquoin console)"
     Et la sortie contient "Bound to the git tree" avant "Fingerprint: "
     Et le run est "completed"

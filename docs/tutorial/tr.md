@@ -349,7 +349,7 @@ Approve it:  taskquoin approve run-20261122T132108-d17040 plan --expect 964c04e0
 `964c04e09ebe`, az önce okuduğunuz plan dosyasının SHA-256 değerinin başıdır. Onaylamak "bu çalıştırmayı onaylıyorum" demek değildir; "**hash'i 964c04e09ebe olan planı** onaylıyorum" demektir. Plan okumanızla onayınız arasında değişebilseydi (bir yeniden deneme, başka bir süreç, ele geçirilmiş bir araç), hash artık eşleşmezdi ve Taskquoin reddederdi. Commit'in kaydettiği de budur, bu yüzden herkes bir kişinin neyi onayladığını daha sonra denetleyebilir.
 
 > [!NOTE]
-> `--expect` bir parola değildir. Sistemin işlem yapmak üzere olduğu artefakta baktığınızın kanıtıdır: okuduktan sonra onu `status` çıktısından kopyalarsınız. [Konsolda](../getting-started/console.md) onaylamak için onu yeniden yazarsınız.
+> Terminalde `taskquoin approve` onay bekleyen belgeyi açar. Planın tamamını okuyup planı onaylamayı seçin. Commit için diff içindeki her dosyayı okuyup gösterilen sözcüğü yazın.
 
 Onaylayın:
 
@@ -528,7 +528,7 @@ $ taskquoin dashboard
 
 Diff'i okumak için `d` tuşuna basın: `/` arar, `n` ve `N` eşleşmeler arasında gezinir; bir dosya, sonuna kadar kaydırdığınızda okunmuş sayılır.
 
-Onay merkezini açmak için `p` tuşuna basın. Hiçbir tuş kendi başına onaylamaz: adınızı yazarsınız, sonra hash'in 12 karakterini yeniden yazarsınız. `q` ile çıkın; onaylanmış çalıştırma devam eder. [Dashboard kılavuzu (İngilizce)](../guides/dashboard.md).
+[Dashboard kılavuzu (İngilizce)](../guides/dashboard.md).
 
 Ekibi çalışırken görmek için `s` tuşuna basın: Archi (plan), Bino (kod; üzerinde çalıştığı dosya ve `+/−` sayıları) ve Pipo (eleştiri), run'ın gerçek adımı ve günlük. Konsol (`taskquoin`) aynı ekibi, bir run çalışırken onun altında gösterir.
 

@@ -9,7 +9,7 @@ const SENTINEL = 'zz-sync';
 const ASKED = /Start this run\?/g;
 const SYNC = /Start this run\? (?:›|>) No/g;
 
-export async function consoleSession(p: Pty): Promise<{ run(line: string, o?: { replies?: string[]; until?: RegExp }): Promise<void>; quit(): Promise<{ code: number | null; out: string }> }> {
+export async function consoleSession(p: Pty): Promise<{ run(line: string, o?: { replies?: string[]; until?: RegExp; viewer?: boolean }): Promise<void>; quit(): Promise<{ code: number | null; out: string }> }> {
   await p.waitFor(/Taskquoin console/);
   let seen = 0;
   const count = (re: RegExp, from: number): number => (p.out.slice(from).match(re) ?? []).length;
@@ -32,6 +32,11 @@ export async function consoleSession(p: Pty): Promise<{ run(line: string, o?: { 
     async run(line, o = {}) {
       const from = p.out.length; p.write(line + '\r');
       if (o.until) await p.waitFor(o.until, { from, timeout: 60_000 });
+      if (o.viewer) {
+        await p.waitFor(/Diff · run [0-9a-f]{6}/, { from });
+        p.write('q');
+        await p.waitFor(/✔ diff-\d+ read to the end/, { from });
+      }
       for (const r of o.replies ?? []) { await new Promise((x) => setTimeout(x, 400)); p.write(r + '\r'); }
       await new Promise((x) => setTimeout(x, 150));
       // A run that stopped at a gate asks what to do: with the arrows, Esc answers "Later" (typed, the sentinel does).

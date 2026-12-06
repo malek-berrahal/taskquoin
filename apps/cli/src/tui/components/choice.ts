@@ -7,7 +7,8 @@
  * - `initial` (highlighted first, what Enter gives when nothing was moved) and `cancel` (Esc, Ctrl+C, end of input) are
  *   options WITHOUT effect: they spend nothing, sign nothing and change nothing. The caller declares them; the
  *   component never invents a default.
- * - a choice never signs: an option that engages opens a form or asks again (its label ends with an ellipsis).
+ * - a choice never signs except “Approve the plan” after a read to the end (ADR-0020).
+ *   An option that opens another form or asks again ends with an ellipsis.
  * - Enter validates only when it came alone: an Enter inside a paste or with type-ahead never answers.
  * - a digit moves the highlight, it does not validate.
  * Where the cursor may not move (TERM=dumb, plain mode, a pipe) the same question is asked in appended lines and the

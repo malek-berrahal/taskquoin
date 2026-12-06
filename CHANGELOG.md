@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Open the plan or latest diff in the console with `/plan` or `/diff`, or from the CLI with
+  `taskquoin view [<run>] [plan|diff]`. Supporting review documents are available in the viewer.
+
+### Changed
+
+- Terminal approvals require reading the complete plan or diff in the viewer. Choose **Approve the plan** at the
+  plan gate or enter the displayed word at the commit gate. Plain console sessions retain `/show` and hash
+  confirmation. Scripts still use `--expect`.
+
 ## 2026.12.1 — 2026-12-05
 
 ### Added

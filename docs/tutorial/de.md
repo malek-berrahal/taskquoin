@@ -423,9 +423,7 @@ passen, und Taskquoin würde ablehnen. Er wird auch im Commit festgehalten, soda
 Person freigegeben hat.
 
 > [!NOTE]
-> `--expect` ist kein Passwort. Es ist ein Nachweis, dass Sie sich das Artefakt angesehen haben, auf dem das System
-> gleich handelt: Sie kopieren es nach dem Lesen aus `status`. In der [Konsole](../getting-started/console.md) tippen Sie ihn zur Bestätigung
-> erneut ein.
+> Im Terminal öffnet `taskquoin approve` das wartende Dokument. Lesen Sie den gesamten Plan und wählen Sie die Planfreigabe. Für den Commit lesen Sie jede Datei im Diff und geben das angezeigte Wort ein.
 
 Freigeben:
 
@@ -625,7 +623,7 @@ $ taskquoin dashboard
 
 Drücken Sie `d`, um das Diff zu lesen: `/` sucht, `n` und `N` springen zwischen den Treffern, und eine Datei gilt als gelesen, sobald Sie bis zu ihrem Ende gescrollt haben.
 
-Drücken Sie `p`, um das Freigabezentrum zu öffnen. Keine Taste gibt von selbst frei: Sie tippen Ihren Namen und geben dann die 12 Zeichen des Hashs erneut ein. Mit `q` beenden Sie; ein freigegebener Lauf läuft weiter. [Dashboard-Anleitung (auf Englisch)](../guides/dashboard.md).
+[Dashboard-Anleitung (auf Englisch)](../guides/dashboard.md).
 
 Drücken Sie `s`, um das Team bei der Arbeit zu sehen: Archi (der Plan), Bino (der Code, mit der aktuellen Datei und ihren `+/−`) und Pipo (die Kritik), der echte Schritt des Runs und das Protokoll. Die Konsole (`taskquoin`) zeigt dasselbe Team unter einem Run, solange er arbeitet.
 

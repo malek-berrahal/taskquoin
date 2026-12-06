@@ -2,8 +2,9 @@
  * The body of the approval screen (layout "/approve commit in the console"): what the approval is bound to, what there
  * is to read with its state (with the ignored files the agent changed, when there are), what was read in this session,
  * the policy line and the approver. Pure: a model and the caps in, lines out. It is the BODY only — the retype prompt
- * belongs to whoever asks (the console, the dashboard's form): no key approves on its own, the typed hash is the gate.
- * "Read this session" is a reminder, not a gate.
+ * belongs to whoever asks (the console, the dashboard's form): no single key approves (ADR-0020: read to the end, then
+ * a choice for the plan or the code word for the commit). The reading states are one vocabulary everywhere: ✔ read to
+ * the end (the viewer), ▤ displayed (`/show`), · to read.
  * Every text from outside Taskquoin (artifact names, outcomes, the approver's name, risk names) is neutralised again
  * here (`n()` is idempotent); state = glyph + word; no line is wider than the terminal.
  */
@@ -19,8 +20,12 @@ export interface ApprovalModel {
   gate: 'plan' | 'commit';
   /** The full hash the gate binds: the sha256 of the plan artifact, or the git tree id. */
   binding: string;
-  /** Artifact names the human has shown with /show in this session. */
+  /** Artifact names read TO THE END in the viewer in this session (✔). */
   read: ReadonlySet<string>;
+  /** Artifact names displayed as plain text with /show in this session (▤: displayed, not known to be read). */
+  shown?: ReadonlySet<string>;
+  /** The console's reader can open here: the plan and the diff are read with /plan and /diff (else /show). */
+  reader?: boolean;
   /** Capabilities with an accepted risk in force. */
   acceptedRisks: readonly string[];
   approver?: string;
@@ -58,8 +63,12 @@ interface Row { label: string; state: StateName; word: string; detail?: string; 
 /** The artifacts to read at this gate and what the run says about each (outcomes come from history, never from the artifact text). */
 function rowsOf(m: ApprovalModel): Row[] {
   const step = (id: StepId): StepView<Neutral> | undefined => m.run.steps.find(s => s.id === id);
+  // one vocabulary for what the human did with an artifact: read to the end (viewer), displayed (/show), to read
   const toRead = (label: string, artifact: string | undefined): Row =>
-    artifact ? { label, state: 'pending', word: t('approval.state.toRead'), artifact } : { label, state: 'unknown', word: t('approval.state.unknown') };
+    !artifact ? { label, state: 'unknown', word: t('approval.state.unknown') }
+      : m.read.has(artifact) ? { label, state: 'done', word: t('reading.state.read'), artifact }
+      : m.shown?.has(artifact) ? { label, state: 'pending', word: t('reading.state.shown'), artifact }
+      : { label, state: 'pending', word: t('approval.state.toRead'), artifact };
   if (m.gate === 'plan') {
     const crit = step('critique'); const verdicts = /^challenged:(.+)$/.exec(crit?.outcome ?? '')?.[1];
     const art = last(crit?.artifacts ?? [], /^challenge$/);
@@ -108,12 +117,15 @@ export function renderApproval(m: ApprovalModel, caps: Caps): string[] {
   const full = n(m.binding), short = full.slice(0, 12);
   out.push(line([...head(boundLabel), ['bold', short], ...(full.length > 12 ? [[undefined, `   (${full.length > 20 ? full.slice(0, 20) + (caps.charset === 'utf8' ? '…' : '...') : full})`] as Seg] : [])], cols, caps));
 
+  const displayed = caps.charset === 'utf8' ? '▤' : '~';
   const used = Math.max(...rows.map(r => displayWidth(r.word)));
   for (const r of rows) {
-    const body = displayWidth(glyph(r.state, caps)) + 1 + used;
-    const hint = r.artifact && m.surface !== 'dashboard' ? `/show ${n(r.artifact)}` : '';
+    const symbol = r.artifact && m.shown?.has(r.artifact) && r.state === 'pending' ? displayed : glyph(r.state, caps);
+    const body = displayWidth(symbol) + 1 + used;
+    const gateArtifact = m.reader && r === rows[0] && r.artifact !== undefined;
+    const hint = r.artifact && m.surface !== 'dashboard' ? (gateArtifact ? (m.gate === 'plan' ? '/plan' : '/diff') : `/show ${n(r.artifact)}`) : '';
     const showHint = hint && INDENT + lw + 2 + body + 2 + displayWidth(hint) <= cols;
-    out.push(line([...head(r.label), [stateToken(r.state), glyph(r.state, caps)], [undefined, ' '], [stateToken(r.state), padEndDisplay(r.word, used)],
+    out.push(line([...head(r.label), [stateToken(r.state), symbol], [undefined, ' '], [stateToken(r.state), padEndDisplay(r.word, used)],
       ...(showHint ? [[undefined, '  ' + hint] as Seg] : [])], cols, caps));
   }
 
@@ -122,9 +134,10 @@ export function renderApproval(m: ApprovalModel, caps: Caps): string[] {
     [risks.length ? 'amber' : undefined, risks.length ? tn('approval.policy.risk', risks.length, { list: risks.join(', ') }) : t('approval.policy.noRisk')]], cols, caps));
 
   const names = rows.flatMap(r => (r.artifact ? [r.artifact] : []));
-  const read = [...m.read].map(x => n(x));
-  const items: Seg[] = (read.length ? [...names.map(x => n(x)), ...read.filter(x => !names.includes(x))] : []).flatMap((x, i): Seg[] =>
-    [[undefined, i ? '  ' : ''], read.includes(x) ? [stateToken('done'), glyph('done', caps) + ' '] : [undefined, glyph('pending', caps) + ' '], [undefined, x]]);
+  const read = [...m.read].map(x => n(x)), shown = [...(m.shown ?? [])].map(x => n(x)).filter(x => !read.includes(x));
+  const seen = [...read, ...shown];
+  const items: Seg[] = (seen.length ? [...names.map(x => n(x)), ...seen.filter(x => !names.includes(x))] : []).flatMap((x, i): Seg[] =>
+    [[undefined, i ? '  ' : ''], read.includes(x) ? [stateToken('done'), glyph('done', caps) + ' '] : shown.includes(x) ? [undefined, displayed + ' '] : [undefined, glyph('pending', caps) + ' '], [undefined, x]]);
   out.push(line([...head(readLabel), ...(items.length ? items : [[undefined, t('approval.read.none')] as Seg])], cols, caps));
 
   const via = m.surface === 'dashboard' ? 'approval.approver.dashboard' : 'approval.approver.value';

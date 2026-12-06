@@ -416,9 +416,7 @@ kloppen en zou Taskquoin weigeren. De hash staat ook in de commit, zodat iederee
 goedgekeurd.
 
 > [!NOTE]
-> `--expect` is geen wachtwoord. Het is een bewijs dat je hebt gekeken naar het artifact waarop het systeem gaat
-> handelen: je kopieert het uit `status` nadat je hebt gelezen. In de [console](../getting-started/console.md) tik je het opnieuw in om te
-> bevestigen.
+> In een terminal opent `taskquoin approve` het document dat op goedkeuring wacht. Lees het hele plan en kies om het goed te keuren. Lees voor de commit elk bestand in de diff en typ het getoonde woord.
 
 Keur goed:
 
@@ -618,7 +616,7 @@ $ taskquoin dashboard
 
 Druk op `d` om de diff te lezen: met `/` zoekt u, met `n` en `N` springt u tussen treffers, en een bestand telt als gelezen zodra u tot het einde bent gescrold.
 
-Druk op `p` om het goedkeuringscentrum te openen. Geen enkele toets keurt zelf goed: u typt uw naam en typt daarna de 12 tekens van de hash opnieuw. Sluit af met `q`; een goedgekeurde run gaat door. [Dashboard-gids (in het Engels)](../guides/dashboard.md).
+[Dashboard-gids (in het Engels)](../guides/dashboard.md).
 
 Druk op `s` om het team aan het werk te zien: Archi (het plan), Bino (de code, met het huidige bestand en zijn `+/−`) en Pipo (de kritiek), de echte stap van de run en het logboek. De console (`taskquoin`) toont hetzelfde team onder een run terwijl die werkt.
 

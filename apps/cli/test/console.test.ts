@@ -17,6 +17,8 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { lineReader, runConsole, type ConsoleCommands, type ConsoleIO, type ConsoleStart } from '../src/console.ts';
 import type { ChoiceModel } from '../src/tui/components/choice.ts';
+import { codeWord } from '../src/code-word.ts';
+import type { ViewResult } from '../src/view-cli.ts';
 import { setLanguage, t } from '../src/i18n/index.ts';
 import { displayWidth } from '../src/i18n/width.ts';
 import type { Caps } from '../src/tui/caps.ts';
@@ -273,7 +275,7 @@ test('the console speaks the selected language: English by default, French on re
   const fr = await text('fr');
   assert.match(fr, /Commandes/); assert.match(fr, /Lancer ce run \? › Non/);
   const { consoleHelp, commandDocs } = await import('../src/console.ts');
-  assert.equal(commandDocs().length, 15);
+  assert.equal(commandDocs().length, 17);
   assert.notEqual(await inLang('en', () => consoleHelp()), await inLang('fr', () => consoleHelp()), 'help is computed at call time, not at module load');
 });
 
@@ -281,7 +283,7 @@ test('CJK: the / menu description column and the banner second column start at o
   const { slashMenu, renderBanner, squadOf } = await import('../src/console.ts');
   const wide: Record<string, string> = {
     'console.doc.run': '启动受管运行', 'console.doc.runs': '列出所有运行', 'console.doc.use': '选择当前运行', 'console.doc.status': '当前运行的历史',
-    'console.doc.show': '显示产物', 'console.doc.approve': '批准流程', 'console.doc.as': '签名的名字', 'console.doc.as.args': '[<名字>]', 'console.doc.dashboard': '实时只读看板', 'console.doc.resume': '恢复运行', 'console.doc.agents': '代理及其权限',
+    'console.doc.show': '显示产物', 'console.doc.approveReading': '批准流程', 'console.doc.plan': '阅读计划', 'console.doc.diff': '阅读改动', 'console.doc.as': '签名的名字', 'console.doc.as.args': '[<名字>]', 'console.doc.dashboard': '实时只读看板', 'console.doc.resume': '恢复运行', 'console.doc.agents': '代理及其权限',
     'console.doc.doctor': '机器状态', 'console.doc.skills': '已安装技能', 'console.doc.upgrade': '升级工具版本', 'console.doc.upgrade.args': '[auto|path|install]', 'console.doc.help': '帮助', 'console.doc.quit': '退出控制台',
     'console.role.planner': '架构师', 'console.role.implementer': '开发者', 'console.role.challenger': '审阅者', 'console.role.security': '安全',
     'console.role.tester': '测试员',
@@ -361,7 +363,7 @@ test('an unknown command suggests the closest one; /help <command> explains one'
   assert.equal(await s.done, 1);
   assert.ok(s.out.includes('unknown command /aprove — did you mean /approve?'), s.out.join('\n'));
   assert.ok(s.out.includes('unknown command: /zzzzzz — /help for the list'));
-  assert.ok(s.out.includes('/approve [plan|commit]') && s.out.includes('  approve what waits: shows the fingerprint, you retype or paste it'));
+  assert.ok(s.out.includes('/approve [plan|commit]') && s.out.includes('  approve what waits: read it to the end, then choose (plan) or type the word shown (commit)'));
   assert.ok(s.out.includes('/use <run>'));
   assert.deepEqual(s.calls, []);
   const e = session(['/aprove\x1b', '/quit']); await e.done;
@@ -483,11 +485,12 @@ test('/approve shows what the approval is bound to and what there is to read, th
   assert.equal(s.calls.filter(c => c.startsWith('approve')).length, 1);
 });
 
-test('/show NAME then /approve: that artifact is listed as read; one that could not be shown is not', async () => {
+test('/show NAME then /approve: that artifact is listed as displayed (▤, not read to the end); one that could not be shown is not', async () => {
   const cmds = { show: async (r: string, a?: string) => { return a === 'nope' ? 1 : 0; } };
   const s = session(['/run x', '/show plan', '/show nope', '/approve plan', 'alice', '', '/quit'], cmds); await s.done;
   const read = s.out.find(l => /Read this session/.test(l))!;
-  assert.match(read, /✔ plan/); assert.doesNotMatch(read, /nope/); assert.match(read, /· challenge/);
+  assert.match(read, /▤ plan/); assert.doesNotMatch(read, /nope/); assert.match(read, /· challenge/);
+  assert.match(s.out.join('\n'), /Plan\s+▤ displayed/);
   const none = session(['/run x', '/approve plan', 'alice', '', '/quit']); await none.done;
   assert.match(none.out.find(l => /Read this session/.test(l))!, /nothing yet/);
   // reading is per run: another run's /show does not count
@@ -684,13 +687,12 @@ test('the key bar under the prompt: the commands to type next, the waiting appro
   const { consoleKeyBar } = await import('../src/console.ts');
   const plainCaps = (columns: number): Caps => ({ ...CAPS, colorDepth: 0, columns });
   assert.equal(consoleKeyBar(undefined, plainCaps(100)), ' / commands  Tab complete  ↑↓ history  /help help  /quit quit');
-  assert.equal(consoleKeyBar({ gate: 'plan', artifact: 'plan' }, plainCaps(100)), ' /show plan read  /approve approve  /dashboard follow  /help help  /quit quit');
-  assert.equal(consoleKeyBar({ gate: 'commit', artifact: 'diff-2' }, plainCaps(100)), ' /show diff-2 read  /approve approve  /dashboard follow  /help help  /quit quit');
+  assert.equal(consoleKeyBar({ gate: 'plan' }, plainCaps(100)), ' /plan read  /approve approve  /dashboard follow  /help help  /quit quit');
+  assert.equal(consoleKeyBar({ gate: 'commit' }, plainCaps(100)), ' /diff read  /approve approve  /dashboard follow  /help help  /quit quit');
   assert.equal(consoleKeyBar(undefined, plainCaps(40)), ' / Tab ↑↓ /help /quit', 'narrow: the labels go, every key stays');
   assert.equal(consoleKeyBar(undefined, { ...plainCaps(100), charset: 'ascii' }), ' / commands  Tab complete  Up Down history  /help help  /quit quit');
-  assert.ok(!consoleKeyBar({ gate: 'commit', artifact: 'diff\x1b[2J' }, plainCaps(100)).includes('\x1b'), 'an artifact name is neutralised');
   for (const code of ['en', 'fr', 'ja', 'ar']) await inLang(code, () => {
-    for (const cols of [40, 41, 60, 80, 120, 200]) for (const w of [undefined, { gate: 'plan' as const, artifact: 'plan' }, { gate: 'commit' as const, artifact: 'diff-12' }]) {
+    for (const cols of [40, 41, 60, 80, 120, 200]) for (const w of [undefined, { gate: 'plan' as const }, { gate: 'commit' as const }]) {
       const bar = consoleKeyBar(w, plainCaps(cols));
       assert.ok(displayWidth(bar) <= cols, `${code} ${cols}: "${bar}"`);
       assert.ok(bar.includes('/quit') && bar.includes('/help'), `${code} ${cols}: help and the way out stay`);
@@ -698,7 +700,7 @@ test('the key bar under the prompt: the commands to type next, the waiting appro
   });
   // the loop hands it to the prompt: idle, then the gate once a run waits; a name or hash prompt gets none
   const s = session(['/run x', '/approve', 'alice', '', '/quit'], {}, {}, {}, plainCaps(100)); await s.done;
-  assert.deepEqual(s.bars.map(b => b.trim().split(' ')[0]), ['/', '/show', '/show'], s.bars.join('\n'));
+  assert.deepEqual(s.bars.map(b => b.trim().split(' ')[0]), ['/', '/plan', '/plan'], s.bars.join('\n'));
 });
 
 test('the "/" menu with the arrows: the chosen command has a glyph in the first column; a short terminal shows a window and the real number hidden', async () => {
@@ -765,4 +767,70 @@ test('the arrow keys of the "/" menu: they choose only while the menu was opened
   assert.deepEqual(menuKey(menuAfter(menuStart(), '/runs', false, ['/runs']), 'up', ['/runs']).action, { kind: 'pass' });
   // an argument is being typed: no menu
   assert.equal(menuAfter(menuStart(), '/show pl', true, []).open, false);
+});
+
+// ---- ADR-0020: approve by reading. The reader is a fake here (view-cli.test.ts and the PTY tests prove the real one). ----
+
+/** A reader that answers each opening from `results` (what was read, `p` pressed or not) and records what it opened. */
+function reader(results: Partial<ViewResult>[]) {
+  const opened: string[] = [];
+  const view = async (r: string, what: 'plan' | 'diff') => {
+    opened.push(`${what}:${r}`);
+    const x = results.shift() ?? {};
+    return { code: 0, result: { artifact: what === 'plan' ? 'plan' : 'diff-1', hash: 'f'.repeat(64), readToEnd: false, files: [0, 1] as [number, number], ...x } };
+  };
+  return { opened, view, canView: () => true };
+}
+
+test('/plan opens the reader and says what was read; p there opens the approval choice, whose default is Later; "Approve the plan" approves the whole hash', async () => {
+  const rd = reader([{ readToEnd: true, files: [1, 1], binding: HASH, next: 'approve' }]);
+  const asked: ChoiceModel[] = [];
+  const s = session(['/run x', '/plan', '/quit'], { view: rd.view, canView: rd.canView, approver: () => 'alice' },
+    { terminal: true, choose: picker([2]).choose, confirm: async (m) => { asked.push(m); return 1; } });
+  await s.done;
+  assert.deepEqual(rd.opened, [`plan:${RUN_B}`]);
+  assert.ok(s.out.includes('Opening the plan in the reader… q closes it.'), 'never silent while the reader starts');
+  assert.ok(s.out.some(l => /^✔ plan read to the end$/.test(l)), s.out.join('\n'));
+  assert.deepEqual(asked.map(m => [m.question, m.options, m.initial, m.cancel]), [['You read the plan to the end. Approve it?', ['Later', 'Approve the plan'], 0, 0]]);
+  assert.deepEqual(s.calls.filter(c => c.startsWith('approve')), [`approve:${RUN_B}:plan:${HASH}:alice (via taskquoin console)`]);
+});
+
+test('/approve before reading: one sentence and "Read" or "Later"; nothing approves; /show does not count as read to the end', async () => {
+  const rd = reader([{ readToEnd: false, files: [0, 1] }]);
+  let confirms = 0;
+  const s = session(['/run x', '/show plan', '/approve', '/quit'], { view: rd.view, canView: rd.canView, approver: () => 'alice' },
+    { terminal: true, choose: picker([2, 0, 1]).choose, confirm: async () => { confirms++; return 1; } });
+  await s.done;
+  assert.ok(s.out.some(l => l === 'To approve the plan, first read it to the end.'), s.out.join('\n'));
+  assert.deepEqual(rd.opened, [`plan:${RUN_B}`], 'Read opened the reader once; not to the end, then Later');
+  assert.equal(confirms, 0, 'the approval choice is never offered unread');
+  assert.deepEqual(s.calls.filter(c => c.startsWith('approve')), []);
+});
+
+test('/diff read to the end, then /approve commit: the code word typed with a lone Enter approves the whole hash; a burst, another word or a change refuse', async () => {
+  const TREE = 'c'.repeat(40);
+  const commit = (words: { text: string | undefined; alone: boolean }[], tree: () => string = () => TREE) => {
+    const rd = reader([{ readToEnd: true, files: [2, 2], binding: TREE }]);
+    return session(['/run x', '/diff', '/approve commit', '/quit'], { view: rd.view, canView: rd.canView, approver: () => 'alice',
+      pending: (r) => (r === RUN_B ? { gate: 'commit', binding: tree() } : undefined), artifacts: () => ['diff-1'] },
+      { terminal: true, choose: picker([2]).choose, askWord: async () => words.shift() ?? { text: undefined, alone: true } });
+  };
+  const ok = commit([{ text: codeWord(TREE), alone: true }]); await ok.done;
+  assert.ok(ok.out.some(l => l === `fingerprint cccccccccccc · word: ${codeWord(TREE)}`), ok.out.join('\n'));
+  assert.deepEqual(ok.calls.filter(c => c.startsWith('approve')), [`approve:${RUN_B}:commit:${TREE}:alice (via taskquoin console)`]);
+  const burst = commit([1, 2, 3].map(() => ({ text: codeWord(TREE), alone: false }))); await burst.done;
+  assert.deepEqual(burst.calls.filter(c => c.startsWith('approve')), [], 'a paste with its Enter never validates');
+  const other = commit([{ text: codeWord('d'.repeat(40)), alone: true }]); await other.done;
+  assert.deepEqual(other.calls.filter(c => c.startsWith('approve')), []);
+  let n = 0;
+  const moved = commit([{ text: codeWord(TREE), alone: true }], () => (++n > 3 ? 'e'.repeat(40) : TREE)); await moved.done;
+  assert.deepEqual(moved.calls.filter(c => c.startsWith('approve')), [], 'the tree changed after the word: refused');
+  assert.ok(moved.out.some(l => /The code changed since you read it/.test(l)), moved.out.join('\n'));
+});
+
+test('where the reader cannot open (a script, plain mode, a small terminal): /plan prints the plain text with a line that says so; /approve keeps the typed fingerprint', async () => {
+  const s = session(['/run x', '/plan', '/approve', HASH.slice(0, 12), '/quit'], { approver: () => 'alice', artifacts: () => ['plan'] });
+  await s.done;
+  assert.ok(s.out.includes('Showing plan as plain text: the reader needs a terminal of at least 40 × 12.'), s.out.join('\n'));
+  assert.deepEqual(s.calls, ['run:x', `show:${RUN_B}:plan`, `approve:${RUN_B}:plan:${HASH.slice(0, 12)}:alice (via taskquoin console)`]);
 });

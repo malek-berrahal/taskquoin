@@ -102,12 +102,13 @@ A retry is a nested line under the step it repeats, not a new step.
 
     Approver               alice (via taskquoin console)
 
-  Retype 9c1e04b7aa31 to approve (Enter to cancel): █
+  Fingerprint 9c1e04b7aa31 · word: amber-falcon
+  Type the word, then press Enter separately: █
 
-  No key approves on its own · the hash is re-read before approving: a changed tree is refused
+  Taskquoin checks the tree binding again after you confirm.
 ```
 
-The 12-character hash is bold. "Read this session" is a reminder, not a gate (the gate is the retype).
+Show the commit word prominently. The current diff must be read in this session before the form can approve.
 
 ## Dashboard — main view (120 × 34)
 
@@ -186,7 +187,7 @@ Long lines: wrap (`w`) or a `→` marker at the cut; a cut never hides that the 
 │ Status       ◆ waiting for you since 10:31:44 · re-read 10:33:02 ✔ unchanged                     │
 │ Approver     alice (via taskquoin dashboard)                                                     │
 │                                                                                                  │
-│ Retype the hash to approve: 9c1e04█                                                              │
+│ Type the word: amber-█                                                              │
 │                                                                                                  │
 │ Esc cancels · no key approves on its own · keys typed before this screen are ignored             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -221,7 +222,7 @@ Enlarge it, or use: taskquoin status
 │ Tab next panel   j k move   g G top/bottom       │
 │ / search   n N next/previous   Esc close         │
 │                                                  │
-│ Approving needs the hash typed in the approval   │
-│ center — no key approves on its own.             │
+│ Read the whole plan or diff before approving.    │
+│ Choose for the plan. Type the word for a commit.  │
 ╰──────────────────────────────────────────────────╯
 ```

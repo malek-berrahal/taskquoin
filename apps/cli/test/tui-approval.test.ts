@@ -37,7 +37,7 @@ test('the commit screen: bound tree, what to read with its state, what was read,
   const text = renderApproval(model({ read: new Set(['diff-2', 'review-2']), acceptedRisks: ['connector.write'] }), caps()).join('\n');
   assert.match(text, /◆ Commit approval\s+run ab12cd/);
   assert.match(text, /Bound to the git tree\s+9c1e04b7aa31\s+\(9c1e04b7aa31d2f04c88…\)/);
-  assert.match(text, /Diff\s+· to read\s+\/show diff-2/);
+  assert.match(text, /Diff\s+✔ read to the end\s+\/show diff-2/, 'read to the end in the viewer: the row says so');
   assert.match(text, /Verify\s+✔ passed\s+\/show verify-2/);
   assert.match(text, /RED proof\s+✔ proven\s+\/show red-2/);
   assert.match(text, /Review\s+✔ APPROVE\s+\/show review-2\n/);
