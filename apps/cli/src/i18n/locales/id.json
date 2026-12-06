@@ -180,7 +180,6 @@
   "workflow.report.resumeLabel": "Lanjutkan:",
   "workflow.report.bindingPlan": "(plan sha256 {hash})",
   "workflow.report.bindingTree": "(git tree {hash})",
-  "workflow.report.committed": "{commit} di-commit ke {branch} — merge sendiri bila siap (tidak ada yang di-push).",
   "workflow.switchBranch": "pindah ke {branch} dulu",
   "workflow.configChanged": "taskquoin.yaml berubah sejak run dimulai — mulai run baru",
   "workflow.usage.run": "penggunaan: taskquoin run \"<request>\"",

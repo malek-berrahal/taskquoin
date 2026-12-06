@@ -180,7 +180,6 @@
   "workflow.report.resumeLabel": "恢复：",
   "workflow.report.bindingPlan": "（plan sha256 {hash}）",
   "workflow.report.bindingTree": "（git tree {hash}）",
-  "workflow.report.committed": "已在 {branch} 上提交 {commit} — 准备好后请自行合并（未推送任何内容）。",
   "workflow.switchBranch": "请先切换到 {branch}",
   "workflow.configChanged": "自运行开始以来 taskquoin.yaml 已更改 — 请启动新的运行",
   "workflow.usage.run": "用法：taskquoin run \"<请求>\"",

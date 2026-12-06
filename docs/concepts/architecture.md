@@ -441,7 +441,7 @@ stateDiagram-v2
 | `needs-human` | Taskquoin will not decide alone: tests still red, RED proof inconclusive, a protected path changed, dependencies changed, a plan or diff too large for a reviewer | read the reason in `taskquoin status`, then start a new run |
 | `failed` | the policy gate refused an agent, or an agent did not complete | fix the cause shown (often `taskquoin doctor`), then start a new run |
 | `interrupted` | an adapter threw (git, the store, Verify infrastructure, a provider that kept failing) | `taskquoin resume <run>` continues from the same node; judges that already answered are not asked again |
-| `completed` | committed on `taskquoin/<run>` | review the branch and merge it yourself |
+| `completed` | committed on `taskquoin/<run>` | bring it into your branch with the two commands printed (`git switch <start branch>`, `git merge --ff-only taskquoin/<run>`); in a terminal Taskquoin offers to run them, locally |
 
 ### What an approval binds to
 
@@ -527,7 +527,8 @@ any change to a protected path, cover what lands in the commit.
 
 > [!IMPORTANT]
 > The Action Broker is not implemented yet. Today Taskquoin opens no pull request, comments on no issue and pushes
-> nothing: the commit stays on your machine until you merge or push it yourself.
+> nothing: the commit stays on your machine. At the end of a run Taskquoin offers a local fast-forward merge into the
+> branch you started from, after you choose it; pushing stays yours.
 
 ## Learn more
 

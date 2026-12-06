@@ -181,7 +181,6 @@
   "workflow.report.resumeLabel": "Sürdürün:",
   "workflow.report.bindingPlan": "(plan sha256 {hash})",
   "workflow.report.bindingTree": "(git tree {hash})",
-  "workflow.report.committed": "{commit}, {branch} üzerinde commit edildi — hazır olduğunuzda kendiniz birleştirin (hiçbir şey push edilmedi).",
   "workflow.switchBranch": "önce {branch} dalına geçin",
   "workflow.configChanged": "taskquoin.yaml çalıştırma başladığından beri değişti — yeni bir çalıştırma başlatın",
   "workflow.usage.run": "kullanım: taskquoin run \"<istek>\"",

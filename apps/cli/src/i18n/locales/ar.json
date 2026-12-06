@@ -185,7 +185,6 @@
   "workflow.report.resumeLabel": "استأنفها:",
   "workflow.report.bindingPlan": "(plan sha256 {hash})",
   "workflow.report.bindingTree": "(git tree {hash})",
-  "workflow.report.committed": "تم عمل commit لـ {commit} على {branch} — ادمجه بنفسك عندما تكون جاهزًا (لم يُدفع شيء).",
   "workflow.switchBranch": "انتقل إلى {branch} أولًا",
   "workflow.configChanged": "تغيّر taskquoin.yaml منذ بدء عملية التشغيل — ابدأ عملية تشغيل جديدة",
   "workflow.usage.run": "الاستخدام: taskquoin run \"<الطلب>\"",

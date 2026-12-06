@@ -180,7 +180,6 @@
   "workflow.report.resumeLabel": "繼續：",
   "workflow.report.bindingPlan": "（plan sha256 {hash}）",
   "workflow.report.bindingTree": "（git tree {hash}）",
-  "workflow.report.committed": "已在 {branch} 上提交 {commit} — 準備好後請自行合併（未推送任何內容）。",
   "workflow.switchBranch": "請先切換到 {branch}",
   "workflow.configChanged": "自執行開始後 taskquoin.yaml 已變更 — 請啟動新的執行",
   "workflow.usage.run": "用法：taskquoin run \"<需求>\"",

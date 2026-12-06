@@ -180,7 +180,6 @@
   "workflow.report.resumeLabel": "재개:",
   "workflow.report.bindingPlan": "(plan sha256 {hash})",
   "workflow.report.bindingTree": "(git tree {hash})",
-  "workflow.report.committed": "{branch}에 {commit}을(를) 커밋했습니다 — 준비되면 직접 병합하세요 (아무것도 푸시하지 않았습니다).",
   "workflow.switchBranch": "먼저 {branch}(으)로 전환하세요",
   "workflow.configChanged": "실행을 시작한 이후 taskquoin.yaml이 변경되었습니다 — 새 실행을 시작하세요",
   "workflow.usage.run": "사용법: taskquoin run \"<요청>\"",

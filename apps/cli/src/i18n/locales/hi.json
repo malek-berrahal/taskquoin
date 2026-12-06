@@ -181,7 +181,6 @@
   "workflow.report.resumeLabel": "इसे फिर शुरू करें:",
   "workflow.report.bindingPlan": "(plan sha256 {hash})",
   "workflow.report.bindingTree": "(git tree {hash})",
-  "workflow.report.committed": "{branch} पर {commit} कमिट किया गया — तैयार होने पर खुद मर्ज करें (कुछ पुश नहीं किया गया)।",
   "workflow.switchBranch": "पहले {branch} पर जाएँ",
   "workflow.configChanged": "रन शुरू होने के बाद taskquoin.yaml बदल गया — नया रन शुरू करें",
   "workflow.usage.run": "उपयोग: taskquoin run \"<request>\"",

@@ -4,7 +4,9 @@
  *  - the candidate is a tree id computed through a TEMPORARY index (the developer's index is never touched);
  *  - diffs and policy checks are tree-to-tree, NUL-delimited, without rename detection;
  *  - the commit is `git commit-tree <approved tree> -p <expected parent>` + compare-and-swap `update-ref`:
- *    exactly the approved tree, on the expected parent, without hooks or filters.
+ *    exactly the approved tree, on the expected parent, without hooks or filters;
+ *  - the only merge Taskquoin ever does is the one its owner asked for at the end of a run (ADR-0020): a local
+ *    `switch <start branch>` + `merge --ff-only <run branch>`, with the same safe defaults (no hook runs), never a push.
  */
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -16,6 +18,9 @@ const OID_RE = /^[0-9a-f]{40}$/;
 export const SAFE_GIT_CONFIG = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'diff.renames=false'];
 
 export interface Change { status: string; path: string }
+/** Why the local merge is not done: nothing was changed in the repository. */
+export type MergeRefusal = 'unknown-branch' | 'other-worktree' | 'dirty' | 'not-fast-forward' | 'already-merged' | 'failed';
+export type MergeResult = { merged: true; head: string } | { merged: false; why: MergeRefusal; detail?: string };
 
 export class GitWorkspace {
   private readonly o: { gitBin: string; cwd: string; env: Record<string, string>; scratchDir: string };
@@ -26,6 +31,12 @@ export class GitWorkspace {
     if (r.status !== 'completed') throw new Error(`git ${args[0]} failed: ${r.stderr.slice(0, 500)}`);
     if (r.truncated) throw new Error(`git ${args[0]} output exceeded the limit`);
     return r.stdout;
+  }
+
+  /** Exit status and output of a git call whose failure is an answer (a ref that does not exist, not an ancestor). */
+  private async tryGit(args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+    const r = await runProcess({ bin: this.o.gitBin, args: [...SAFE_GIT_CONFIG, ...args], cwd: this.o.cwd, env: this.o.env, timeoutMs: 120_000, maxOutputBytes: 1024 * 1024 });
+    return { ok: r.status === 'completed', stdout: r.stdout, stderr: r.stderr };
   }
 
   async isClean(): Promise<boolean> { return (await this.git(['status', '--porcelain'])).trim() === ''; }
@@ -42,8 +53,52 @@ export class GitWorkspace {
     return out;
   }
   async head(): Promise<string> { return (await this.git(['rev-parse', 'HEAD'])).trim(); }
+  async headTree(): Promise<string> { return (await this.git(['rev-parse', 'HEAD^{tree}'])).trim(); }
   async currentBranch(): Promise<string> { return (await this.git(['rev-parse', '--abbrev-ref', 'HEAD'])).trim(); }
   async branchHead(branch: string): Promise<string> { return (await this.git(['rev-parse', `refs/heads/${branch}`])).trim(); }
+
+  /** The branch HEAD is on, by name (what a run records as its start branch); undefined when HEAD is detached. */
+  async branchName(): Promise<string | undefined> {
+    const r = await this.tryGit(['symbolic-ref', '-q', '--short', 'HEAD']);
+    return r.ok && r.stdout.trim() ? r.stdout.trim() : undefined;
+  }
+
+  /**
+   * Why `run` cannot be merged into `start` by a fast-forward right now, or undefined when it can. `start` must be the
+   * exact name of a local branch (never an option, a commit id, a tag or an expression): it comes from the run state.
+   */
+  async fastForwardRefusal(start: string | undefined, run: string): Promise<MergeRefusal | undefined> {
+    if (!BRANCH_RE.test(run) || run.includes('..')) throw new Error(`invalid branch name ${JSON.stringify(run)}`);
+    if (!start || start.startsWith('taskquoin/') || start.startsWith('-') || !(await this.tryGit(['show-ref', '--verify', '-q', `refs/heads/${start}`])).ok) return 'unknown-branch';
+    if (!(await this.tryGit(['show-ref', '--verify', '-q', `refs/heads/${run}`])).ok) return 'failed';
+    if ((await this.branchHead(start)) === (await this.branchHead(run))) return 'already-merged';
+    if (!(await this.tryGit(['merge-base', '--is-ancestor', `refs/heads/${start}`, `refs/heads/${run}`])).ok) return 'not-fast-forward';
+    const worktrees = (await this.git(['worktree', 'list', '--porcelain'])).split('\n');
+    // If the current worktree is on start, Git already guarantees exclusive checkout.
+    if (await this.branchName() !== start && worktrees.includes(`branch refs/heads/${start}`)) return 'other-worktree';
+    if (!(await this.isClean())) return 'dirty';
+    return undefined;
+  }
+
+  /**
+   * The local merge its owner asked for: `git switch <start>` then `git merge --ff-only <run>`. Nothing is pushed, and
+   * no repository hook runs (post-checkout, post-merge: the safe defaults of every call). When it cannot be a
+   * fast-forward, the tree is not clean or the start branch is unknown, nothing is done at all. A merge that fails
+   * after the switch goes back to the branch it came from.
+   */
+  async mergeFastForward(start: string | undefined, run: string): Promise<MergeResult> {
+    const why = await this.fastForwardRefusal(start, run);
+    if (why) return { merged: false, why };
+    const from = await this.branchName();
+    const sw = await this.tryGit(['switch', '-q', '--no-guess', start!]);
+    if (!sw.ok) return { merged: false, why: 'failed', detail: sw.stderr.slice(0, 300) };
+    const m = await this.tryGit(['merge', '-q', '--ff-only', '--no-edit', `refs/heads/${run}`]);
+    if (!m.ok) {
+      if (from) await this.tryGit(['switch', '-q', '--no-guess', from]);
+      return { merged: false, why: 'failed', detail: m.stderr.slice(0, 300) };
+    }
+    return { merged: true, head: await this.head() };
+  }
 
   async startRunBranch(name: string): Promise<string> {
     if (!BRANCH_RE.test(name) || name.includes('..')) throw new Error(`invalid branch name ${JSON.stringify(name)}`);

@@ -8,11 +8,12 @@ import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, 
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { parseDocument } from 'yaml';
 import { parseArgs } from 'node:util';
 import { validateCapabilityMatrix, type CapabilityMatrix, type HostFacts, type RuntimeId } from '@taskquoin/domain';
 import { API_RUNTIME_VERSION } from '@taskquoin/runtime-api';
 import { failureDigest, isReady, isRealDate, pendingApproval, prepareRun, projectRun, type GateResult, type OwnerException, type RunState } from '@taskquoin/application';
-import { defaultConfig, keyEnvName, KNOWN_KEY_VARS, MAX_CONFIG_BYTES, parseConfig, providerOf, renderConfig, workflowOf, type Stack, type TaskquoinConfig } from '@taskquoin/config';
+import { defaultConfig, keyEnvName, KNOWN_KEY_VARS, MAX_CONFIG_BYTES, parseConfig, testCommand, providerOf, renderConfig, workflowOf, type Stack, type TaskquoinConfig } from '@taskquoin/config';
 import { findOnPath, probeHost, probeOllama, type HostReport } from '@taskquoin/host-probe';
 import { connectedProviders, connectEnv, LOCAL_PROVIDERS, LOGIN_ARGS, MEASURED_CONNECTIONS, measuredHosts, OPENCODE_VERSION, userOpenCodeDirs, userOpenCodePaths } from '@taskquoin/runtime-opencode';
 import { ensureTrustedDir, listRuns, loadRiskAcceptances, loadRunState, openRepoStoreReadOnly, readEvents, repoStore, saveRiskAcceptance, stateBase, type RepoStore } from '@taskquoin/store-fs';
@@ -20,10 +21,11 @@ import { codexSandboxFor } from '@taskquoin/runtime-codex';
 import { ClaudeMemMemory } from '@taskquoin/memory-claude-mem';
 import { GitWorkspace } from '@taskquoin/git';
 import { liveSquad } from './squad-live.ts';
-import { cmdApprove, cmdResume, resolveRun, cmdRun, requestFrom, cmdShow, cmdStatus, configDigest, EDITOR_EXCLUDES, isActivity, plainFailure, printerOf, runtimeName, type CliContext } from './workflow-cli.ts';
+import { cmdApprove, cmdResume, resolveRun, cmdRun, requestFrom, cmdShow, cmdStatus, configDigest, EDITOR_EXCLUDES, afterCommit, isActivity, plainFailure, printerOf, runtimeName, type CliContext } from './workflow-cli.ts';
 import { jsonOut, n as nz, nLog } from './tui/neutral.ts';
 import { animateLogo, completeCommand, consoleSurface, drawBelow, lineReader, menuAfter, menuKey, menuStart, paintMenu, runConsole, slashMenuView, squadOf, withTerminalReleased, type ConsoleCommands, type ConsoleIO, type ConsoleStart, type SquadMember } from './console.ts';
 import { askChoice, nodeChoiceIO } from './choice-prompt.ts';
+import { doctorTests, phpunitCommands, phpunitSuggestionLines, testerState, testsIdentity } from './doctor-tests.ts';
 import { choiceKey, choiceStart, drawChoice, renderChoice, type ChoiceKey, type ChoiceModel } from './tui/components/choice.ts';
 import { glyph, paint, stateToken } from './tui/tokens.ts';
 import { clip } from './tui/text.ts';
@@ -185,13 +187,38 @@ async function onboard(h: Awaited<ReturnType<typeof host>>, root: string, yes: b
   const ask = async (q: string) => (asking ? ((await askStdin(q)) ?? '').trim() : '');
   const REASON = 'Codex reviews read-only; no connector configured (accepted at taskquoin init)';
   {
+    let cfg: TaskquoinConfig; try { cfg = parseConfig(readFileSync(join(root, CONFIG), 'utf8')); } catch { return; } // incomplete (e.g. verify.command to fill): doctor and run say why
+    if (cfg.stack === 'php') {
+      const suite = phpunitCommands(root);
+      if (asking && suite?.commands.length) {
+        const picked = await pick({ question: t('cli.init.chooseSuite', { file: suite.file }), options: [t('cli.init.keepCommand'), ...suite.commands], initial: 0, cancel: 0 });
+        const command = suite.commands[picked - 1];
+        if (command) {
+          const path = join(root, CONFIG);
+          const before = readFileSync(path, 'utf8');
+          const doc = parseDocument(before);
+          if (!doc.has('verify')) doc.set('verify', {});
+          doc.setIn(['verify', 'command'], command);
+          const updated = doc.toString({ lineWidth: 0 });
+          cfg = parseConfig(updated);
+          writeFileSync(path, updated);
+          const manifestPath = join(repoStore(root).root, 'manifest.json');
+          if (existsSync(manifestPath)) {
+            const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { files: { path: string; sha256: string }[] };
+            const owned = manifest.files.find(file => file.path === CONFIG && file.sha256 === sha(before));
+            if (owned) { owned.sha256 = sha(updated); writeFileSync(manifestPath, JSON.stringify(manifest, null, 2)); }
+          }
+        }
+      } else for (const l of phpunitSuggestionLines(root)) out(l);
+    }
+    if (asking && testCommand(cfg) && (await pick({ question: t('cli.init.askTests'), options: [t('cli.init.testsNo'), t('cli.init.testsYes')], initial: 0, cancel: 0 })) === 1) await cmdDoctorTests(h);
+    else out(t('cli.init.testsHint'));
     if (git('status', '--porcelain', '--', CONFIG).stdout.trim()) { // untracked or modified: a run needs a clean tree
       if (yes || (asking && (await pick({ question: t('cli.init.askCommit', { config: CONFIG }), options: [t('cli.init.commitNo'), t('cli.init.commitYes')], initial: 0, cancel: 0 })) === 1)) {
         if (git('add', '--', CONFIG).status === 0 && git('commit', '-q', '-m', 'taskquoin init', '--', CONFIG).status === 0) out(t('cli.init.committed', { config: CONFIG }));
         else err(t('cli.init.commitFailed', { config: CONFIG }));
       } else out(t('cli.init.commitHint', { config: CONFIG }));
     }
-    let cfg: TaskquoinConfig; try { cfg = parseConfig(readFileSync(join(root, CONFIG), 'utf8')); } catch { return; } // incomplete (e.g. verify.command to fill): doctor and run say why
     const name0 = git('config', 'user.name').stdout.trim();
     for (const id of Object.keys(cfg.agents).filter(i => cfg.agents[i].runtime === 'codex')) {
       const f = gate(cfg, h, id).failures;
@@ -203,6 +230,7 @@ async function onboard(h: Awaited<ReturnType<typeof host>>, root: string, yes: b
       if (accept && name) { await cmdAcceptRisk(id, 'connector.write', { reason: REASON, expires: until, as: name }); continue; }
       out(t('cli.init.riskHint', { agent: nz(id), until, command: `taskquoin accept-risk ${id} connector.write --reason "${REASON}" --expires ${until} --as "<name>"` })); // i18n-ok: command line to type
     }
+
   }
 }
 
@@ -256,7 +284,11 @@ async function cmdDoctor(details = false): Promise<number> {
   const gates = new Map(ids.map(id => [id, { ...gate(cfg, h, id), skillErrors: resolveAgentSkills(cfg, repoStore(root), id).errors }]));
   const wf = workflowOf(cfg); const readOnly = new Set<string>(['planner', ...wf.challengers, ...wf.reviewers]);
   const sandbox = await sandboxedToolAvailable();
-  const squad = squadOf(cfg.agents, (id) => gates.get(id)!, sandbox);
+  const squad = squadOf(cfg.agents, (id) => gates.get(id)!, testerState(sandbox, repoStore(root), await testsIdentity(root, { headTree: async () => {
+    const r = spawnSync(h.git ?? 'git', ['rev-parse', 'HEAD^{tree}'], { cwd: root, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(r.stderr || String(r.status));
+    return r.stdout.trim();
+  } }).catch(() => undefined)));
   /** Why an agent is blocked and what to type, in plain words (a skill that cannot load keeps its own message). */
   const blockedWhy = (id: string) => {
     const g = gates.get(id)!; const a = cfg.agents[id];
@@ -286,6 +318,7 @@ async function cmdDoctor(details = false): Promise<number> {
       const word = m.state === 'ready' ? t('cli.doctor.state.ready') : m.state === 'risk' ? t('cli.doctor.state.risk') : t('cli.doctor.state.blocked');
       const lead = rows[i]![0]; const pad = ' '.repeat(left - displayWidth(lead.replace(/\x1b\[[0-9;]*m/g, '')));
       out(`${lead}${pad}  ${padEndDisplay(rows[i]![1], mid)}  ${paint(stateToken(m.state), word, caps)}`);
+      if (m.agent === undefined && (m.noteKind === 'tests' || m.noteKind === 'tests-untried')) { out(`      ${m.note}`); return; }
       if (m.state !== 'blocked') return;
       if (m.agent === undefined) { out(`      ${t('plain.sandbox')}`); out(`      ${caps.charset === 'utf8' ? '→' : '->'} ${t('plain.sandbox.action')}`); return; }
       if (m.agent === refused[0]) return; // said under the verdict
@@ -463,7 +496,7 @@ async function cmdUninstall(purge: boolean): Promise<number> {
 /** Short commands are aligned in one column by display width; the long ones keep their description on the next line. */
 export function help(): string {
   const col: [string, string][] = [
-    ['  init', t('cli.help.init')], ['  doctor [--details]', t('cli.help.doctor')], ['  "<request>"', t('cli.help.request')], ['  check <agent> [--json]', t('cli.help.check')], ['  version', t('cli.help.version')],
+    ['  init', t('cli.help.init')], ['  doctor [--details]', t('cli.help.doctor')], ['  doctor --tests', t('cli.help.doctorTests')], ['  "<request>"', t('cli.help.request')], ['  check <agent> [--json]', t('cli.help.check')], ['  version', t('cli.help.version')],
     ['  upgrade [auto|path|install] [--offline]', t('cli.help.upgrade')], ['  console', t('cli.help.console')], ['  run "<request>"', t('cli.help.run')], ['  status [<run>] [--json]', t('cli.help.status')],
     ['  dashboard [<run>]', t('cli.help.dashboard')], ['  view [<run>] --agent <n|name>', t('agentView.cliHelp')], ['  view [<run>] [plan|diff]', t('cli.help.view')], ['  approve [<run>]', t('cli.help.approveReading')], ['  show <run>', t('cli.help.showList')], ['  show <run> <artifact>', t('cli.help.showOne')], ['  resume <run>', t('cli.help.resume')],
     ['  skills list', t('cli.help.skillsList')], ['  skills audit <dir>', t('cli.help.skillsAudit')],
@@ -473,7 +506,7 @@ export function help(): string {
   const wrap = ' '.repeat(L[0]!.length - col[0]![1].length);
   return [
     t('cli.help.title'), '',
-    t('cli.help.setup'), at('init'), at('doctor [--details]'), at('upgrade [auto|path|install] [--offline]'), at('check <agent> [--json]'),
+    t('cli.help.setup'), at('init'), at('doctor [--details]'), at('doctor --tests'), at('upgrade [auto|path|install] [--offline]'), at('check <agent> [--json]'),
     '  accept-risk <agent> <capability> --reason "<why>" --expires YYYY-MM-DD --as <name>', wrap + t('cli.help.acceptRisk'), at('version'),
     t('cli.help.workflow'), at('"<request>"'), at('console'), at('run "<request>"'), at('status [<run>] [--json]'), at('dashboard [<run>]'), at('view [<run>] [plan|diff]'), at('show <run>'), at('show <run> <artifact>'), at('approve [<run>]'),
     '  approve <run> <plan|commit> --expect <hash> --as <name>', wrap + t('cli.help.approveScript'), at('resume <run>'),
@@ -487,14 +520,23 @@ export function help(): string {
   ].join('\n');
 }
 
-async function ctx(): Promise<{ c: CliContext; git: GitWorkspace }> {
-  const h = await host(); const root = requireRepo(h); const cfg = loadConfig(root);
+async function ctx(h0?: HostReport): Promise<{ c: CliContext; git: GitWorkspace }> {
+  const h = h0 ?? await host(); const root = requireRepo(h); const cfg = loadConfig(root);
   if (!h.git) throw new Error(t('cli.gitMissing'));
   const store = repoStore(root);
   const c: CliContext = { cfg, h, root, store, gate: (id) => gate(cfg, c.h, id), hookEntry: HOOK_ENTRY, out, err,
     caps: detectCaps({ stdinTTY: !!process.stdin.isTTY, stdout: process.stdout, env: process.env }) };
   return { c, git: new GitWorkspace({ gitBin: h.git, cwd: root, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? homedir() }, scratchDir: ensureTrustedDir(join(store.root, 'scratch')) }) };
 }
+
+/** `taskquoin doctor --tests`: the project's tests in Verify's clean room, with no agent (doctor-tests.ts). */
+async function cmdDoctorTests(h?: HostReport): Promise<number> {
+  const { c, git } = await ctx(h);
+  return doctorTests({ ...c, caps: c.caps! }, git);
+}
+
+/** The end of a run asks only at a terminal (ADR-0020): a script or a pipe gets the two git commands and no question. */
+const endChoice = (tty: boolean, caps: Caps) => (tty ? (m: ChoiceModel) => askChoice(m, caps, nodeChoiceIO(process.stdin, process.stdout, askStdin)) : undefined);
 
 /** One line from stdin (a terminal or a pipe, like the console's lineReader, ADR-0015); closed input → undefined (cancel). */
 function askStdin(question: string): Promise<string | undefined> {
@@ -720,6 +762,7 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
     canView: () => canView(capsNow()),
     agent: (r, a) => guard(() => withTerminalReleased({ rl, stdin: process.stdin, signals: process },
       () => runInherit(process.execPath, [SELF, 'view', r, '--agent', a], c.root))),
+    end: (r, choose) => guard(async () => { await afterCommit(c, git, r, choose); return 0; }),
     dashboard: (r) => guard(() => withTerminalReleased({ rl, stdin: process.stdin, signals: process }, () => runInherit(process.execPath, [SELF, 'dashboard', ...(r ? [r] : [])], c.root))),
     doctor: () => guard(() => cmdDoctor()), skills: () => guard(() => cmdSkills(c.store, 'list', undefined, {}, out, err)),
     agents: () => guard(() => {
@@ -748,7 +791,7 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
   // Computed while the logo animation plays (terminal with colours only; TASKQUOIN_NO_ANIMATION=1 turns it off).
   const caps = c.caps!;
   const sandbox = await sandboxedToolAvailable();
-  const squad = squadOf(c.cfg.agents, (id) => ({ ...gate(c.cfg, c.h, id), skillErrors: resolveAgentSkills(c.cfg, repoStore(c.root), id).errors }), sandbox);
+  const squad = squadOf(c.cfg.agents, (id) => ({ ...gate(c.cfg, c.h, id), skillErrors: resolveAgentSkills(c.cfg, repoStore(c.root), id).errors }), testerState(sandbox, c.store, await testsIdentity(c.root, git).catch(() => undefined)));
   const model = await homeModel(c, git, squad, sandbox);
   const lines = renderHome(model, caps);
   // The logo is revealed while the screen is built (a terminal with colours, Full or Compact; TASKQUOIN_NO_ANIMATION=1 turns it off).
@@ -802,7 +845,14 @@ async function cmdDashboard(runId: string | undefined, agent?: string): Promise<
   // terminal is back, which such process still runs and where its output is
   const approver = gitUserName();
   return runDashboard({ tty: nodeTty(process.stdin, process.stdout), signals: process, caps: (size) => capsOf(size), store, fixed, ...(runId !== undefined ? { runId } : {}), ...(approver ? { approver } : {}),
-    approve: { node: process.execPath, entry: SELF, cwd: root, env: process.env }, err });
+    approve: { node: process.execPath, entry: SELF, cwd: root, env: process.env }, err,
+    mergeInstructions: async (runId) => {
+      if (!h.git) return [];
+      const workspace = new GitWorkspace({ gitBin: h.git, cwd: root, env: { PATH: process.env.PATH ?? '', HOME: home }, scratchDir: join(store.root, 'scratch') });
+      const lines: string[] = [];
+      await afterCommit({ store, out: (line) => { if (line) lines.push(line); } }, workspace, runId);
+      return lines;
+    } });
 }
 
 /**
@@ -919,7 +969,7 @@ async function main(): Promise<number> {
   try {
     parsed = parseArgs({ allowPositionals: true, options: { json: { type: 'boolean' }, 'purge-state': { type: 'boolean' },
       reason: { type: 'string' }, expires: { type: 'string' }, as: { type: 'string' }, help: { type: 'boolean', short: 'h' },
-      source: { type: 'string' }, 'accept-findings': { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, expect: { type: 'string' }, remove: { type: 'boolean' }, offline: { type: 'boolean' }, details: { type: 'boolean' }, agent: { type: 'string' }, 'result-fd': { type: 'string' } } });
+      source: { type: 'string' }, 'accept-findings': { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, expect: { type: 'string' }, remove: { type: 'boolean' }, offline: { type: 'boolean' }, details: { type: 'boolean' }, tests: { type: 'boolean' }, agent: { type: 'string' }, 'result-fd': { type: 'string' } } });
   } catch (e) { err(`taskquoin: ${nz((e as Error).message)}\n${help()}`); return 2; } // i18n-ok: node's parseArgs message (usage errors exit 2, Codex R4)
   const { positionals, values } = parsed;
   if (values.help) { out(help()); return 0; }
@@ -939,7 +989,7 @@ async function main(): Promise<number> {
     case 'help': out(help()); return 0;
     case 'version': out(`taskquoin ${LAYOUT.version}`); return 0;
     case 'init': return cmdInit(!!values.yes);
-    case 'doctor': return cmdDoctor(!!values.details);
+    case 'doctor': return values.tests ? cmdDoctorTests() : cmdDoctor(!!values.details);
     case 'upgrade': return (await cmdUpgradeWith(arg, { h: await host(), offline: isOffline(values.offline), ask: askStdin, surface: 'cli' })).code;
     case 'check': return cmdCheck(arg, !!values.json);
     case 'console': return cmdConsole(isOffline(values.offline));
@@ -956,7 +1006,11 @@ async function main(): Promise<number> {
       const as = values.as ?? gitUserName();
       // With --expect (scripts, CI) nothing changes. Without it, at a terminal: the reader, then the choice or the
       // code word (ADR-0020). Without it and without a terminal nothing can be shown: refused in one line, never a wait.
-      if (!values.expect && tty) return approveAtTerminal(c, git, r, g, as);
+      const finish = async (code: number): Promise<number> => {
+        if (code === 0) await afterCommit(c, git, r, endChoice(tty, c.caps!));
+        return code;
+      };
+      if (!values.expect && tty) return finish(await approveAtTerminal(c, git, r, g, as));
       if (!values.expect) {
         const s = r ? loadRunState<RunState>(c.store, r) : undefined; const p = s ? pendingApproval(s) : undefined;
         if (r && p) { err(t('reading.approve.notTerminal', { run: nz(r), gate: p.node === 'approve-plan' ? 'plan' : 'commit' })); return 2; }
@@ -968,9 +1022,16 @@ async function main(): Promise<number> {
         const value = JSON.parse(process.env.TASKQUOIN_VIEW_APPROVAL ?? 'null');
         if (value && value.state === 'read' && typeof value.name === 'string' && typeof value.binding === 'string' && typeof value.sha === 'string') read = value;
       } catch { /* optional metadata from the dashboard */ }
-      try { return await cmdApprove(c, git, r, g, values.expect, as, rl ? (q) => new Promise(res => rl.question(q, a => res(a))) : undefined, read); } finally { rl?.close(); }
+      let code: number;
+      try { code = await cmdApprove(c, git, r, g, values.expect, as, rl ? (q) => new Promise(res => rl.question(q, a => res(a))) : undefined, read); } finally { rl?.close(); }
+      return finish(code);
     }
-    case 'resume': { const { c, git } = await ctx(); return cmdResume(c, git, resolveRun(c, arg, undefined, true)[0]); }
+    case 'resume': {
+      const { c, git } = await ctx(); const r = resolveRun(c, arg, undefined, true)[0];
+      const code = await cmdResume(c, git, r);
+      if (code === 0) await afterCommit(c, git, r, endChoice(!!process.stdin.isTTY && !!process.stdout.isTTY, c.caps!));
+      return code;
+    }
     case 'dashboard': return cmdDashboard(arg);
     case 'view': return cmdViewCli(arg, arg2, values['result-fd']);
     case 'status': { const { c } = await ctx(); return cmdStatus(c, arg, !!values.json); }

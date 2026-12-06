@@ -196,7 +196,10 @@ test('the choice prompt: Enter alone and a pasted Enter start nothing, Esc is No
   await sleep(200); p.write(word + '\r'); await p.waitFor(/That Enter came with the text, so nothing was sent/, { from: mark });
   assert.equal(JSON.parse(w.tq(['status', runId, '--json']).out).pendingApproval?.gate, 'commit', 'a paste never validates');
   await sleep(200); p.write(word); await sleep(300); p.write('\r');
-  await p.waitFor(/Committed [0-9a-f]+ on /, { from: mark, timeout: 120_000 });
+  await p.waitFor(/Commit [0-9a-f]+ created on branch /, { from: mark, timeout: 120_000 });
+  await p.waitFor(/Merge into main\?/, { from: mark });
+  p.write('\r');
+  await p.waitFor(/Merge into main\? › No, later/, { from: mark });
   assert.equal(JSON.parse(w.tq(['status', runId, '--json']).out).pendingApproval, null, 'approved by the word typed, Enter alone');
   p.write('/quit\r');
   const r = await p.finish();
@@ -233,6 +236,8 @@ test('taskquoin "<request>" on a repository that is not prepared: init\'s questi
     const p = await startPty({ cmd: `${process.execPath} ${CLI} ${sh('Add a sum function')}`, cwd: demo.repo, env: demo.env });
     live.push(p);
     await p.waitFor(/taskquoin\.yaml created/);
+    await p.waitFor(/Try your tests now in the isolated copy\?/);
+    p.write('\r');
     await p.waitFor(/▸ 1\. Not now, I will do it/);
     assert.match(noSgr(visible(p.out)), /Save taskquoin\.yaml in git now\? \(a run needs a clean tree\)\n {2}▸ 1\. Not now, I will do it\n {4}2\. Yes, save it \(git commit\)/);
     let mark = p.out.length;
@@ -332,6 +337,8 @@ test('taskquoin approve at the commit gate: the reader first; not every file rea
   }
   const word = /word: ([a-z]+-[a-z]+)/.exec(text(p, mark))![1]!;
   await sleep(200); p.write(word); await sleep(300); p.write('\r');
+  await p.waitFor(/Merge into main\?/, { from: mark, timeout: 120_000 });
+  p.write('\r');
   const r = await p.finish(120_000);
   assert.equal(r.code, 0, text(p).slice(-800));
   assert.equal(JSON.parse(w.tq(['status', runId, '--json']).out).pendingApproval, null, 'approved by the word');

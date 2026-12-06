@@ -183,7 +183,6 @@
   "workflow.report.resumeLabel": "Wznów:",
   "workflow.report.bindingPlan": "(sha256 planu {hash})",
   "workflow.report.bindingTree": "(drzewo git {hash})",
-  "workflow.report.committed": "Zatwierdzono commit {commit} na {branch} — scal go samodzielnie, gdy będziesz gotowy (nic nie zostało wypchnięte).",
   "workflow.switchBranch": "najpierw przełącz się na {branch}",
   "workflow.configChanged": "taskquoin.yaml zmienił się od startu runa — uruchom nowy run",
   "workflow.usage.run": "użycie: taskquoin run \"<polecenie>\"",

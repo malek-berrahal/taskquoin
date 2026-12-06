@@ -180,7 +180,6 @@
   "workflow.report.resumeLabel": "Tiếp tục:",
   "workflow.report.bindingPlan": "(plan sha256 {hash})",
   "workflow.report.bindingTree": "(git tree {hash})",
-  "workflow.report.committed": "Đã commit {commit} trên {branch} — hãy tự merge khi sẵn sàng (không có gì được push).",
   "workflow.switchBranch": "hãy chuyển sang {branch} trước",
   "workflow.configChanged": "taskquoin.yaml đã thay đổi kể từ khi run bắt đầu — hãy bắt đầu run mới",
   "workflow.usage.run": "cách dùng: taskquoin run \"<request>\"",

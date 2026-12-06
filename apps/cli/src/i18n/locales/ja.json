@@ -180,7 +180,6 @@
   "workflow.report.resumeLabel": "再開：",
   "workflow.report.bindingPlan": "（plan sha256 {hash}）",
   "workflow.report.bindingTree": "（git tree {hash}）",
-  "workflow.report.committed": "{branch} に {commit} をコミットしました — 準備ができたらご自身でマージしてください（何もプッシュしていません）。",
   "workflow.switchBranch": "先に {branch} に切り替えてください",
   "workflow.configChanged": "実行を開始してから taskquoin.yaml が変更されました — 新しい実行を開始してください",
   "workflow.usage.run": "使い方：taskquoin run \"<依頼>\"",

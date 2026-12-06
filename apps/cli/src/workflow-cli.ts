@@ -20,13 +20,14 @@ import { ClaudeExecutor } from '@taskquoin/runtime-claude';
 import { CodexExecutor } from '@taskquoin/runtime-codex';
 import { OpenCodeExecutor, userOpenCodeDirs } from '@taskquoin/runtime-opencode';
 import { ClaudeMemMemory } from '@taskquoin/memory-claude-mem';
-import type { GitWorkspace } from '@taskquoin/git';
+import type { GitWorkspace, MergeRefusal } from '@taskquoin/git';
 import { defaultMaskDirs, dependencyDigests, fingerprintEntries, runSandboxedTool, scanWorkspace } from '@taskquoin/local-tool';
 import { currentLanguage, english, t, tn } from './i18n/index.ts';
 import { alignColumns, displayWidth, padEndDisplay } from './i18n/width.ts';
 import { LANGUAGES } from './i18n/languages.ts';
 import { jsonOut, n, nBlock, nCut, nLog } from './tui/neutral.ts';
 import type { Caps } from './tui/caps.ts';
+import type { ChoiceModel } from './tui/components/choice.ts';
 import { renderTimeline } from './tui/components/timeline.ts';
 import { activityPrinter, type ActivityPrinter } from './tui/components/agent-activity.ts';
 import { resolveAgentSkills, skillsBlock } from './skills-cli.ts';
@@ -317,55 +318,7 @@ function deps(c: CliContext, state: RunState, git: GitWorkspace): WorkflowDeps {
       const seen = { ts: new Date().toISOString(), ...e };
       if (c.onEvent) c.onEvent(seen); else for (const line of printerOf(c).lines(seen, capsOf(c))) c.out(line);
     },
-    verify: async (tree, roots) => {
-      const no = verifyNotRun;
-      const refuse = (why: string) => ({ ...no(`TASKQUOIN — Verify refused: ${why}`), refusal: why });
-      if (!testCmd) return no('no test command configured (verify.command, or the implementer\'s shell.run) — cannot verify, failing closed');
-      // Clean room (ADR-0014): the tree is materialized OUTSIDE the workspace (control store: agents cannot write it)
-      // and mounted at the repository path; only `.git` and the inherited dependency dirs come from the working dir.
-      const rooms = ensureTrustedDir(join(c.store.root, 'verify'), c.root);
-      const room = mkdtempSync(join(rooms, `${state.runId}-`));
-      try {
-        try { await git.materialize(tree, room); } catch (e) { return no(`could not materialize tree ${tree.slice(0, 12)} in the clean room: ${(e as Error).message}`); }
-        const unfreezable = symlinkedRoot(c.root, roots); if (unfreezable) return refuse(unfreezable);
-        const scan = scanWorkspace(room);
-        if (!scan.complete) return refuse(`clean-room scan incomplete (${scan.problem}) — cannot mask every secret`);
-        const toVisible = (f: string) => (f === room || f.startsWith(room + '/') ? join(c.root, relative(room, f)) : f);
-        const hideFiles = scan.secretFiles.map(toVisible);
-        // Inherited dirs come from the working directory: scan them as content (their .git included) and mask their
-        // secrets, also behind secret-named links (Codex CR #3, CR2 #3).
-        for (const x of roots) {
-          const dep = scanWorkspace(join(c.root, x), 200_000, { includeRootGit: true });
-          if (!dep.complete) return refuse(`scan of inherited ${x} incomplete (${dep.problem}) — cannot mask every secret`);
-          hideFiles.push(...dep.secretFiles);
-        }
-        const profile = { writableRoot: room, mountAt: c.root, home: env.HOME, hideHome: true, readOnly: [join(c.root, '.git'), ...roots.map(x => join(c.root, x))], hideFiles, maskDirs: [...defaultMaskDirs(), c.store.root] };
-        // Links are resolved INSIDE the very sandbox the tests will get (realpath -m: every component physically,
-        // dangling ones included) — no emulation can drift from what tests see (Codex CR #1, CR2 #1).
-        const probe = await runSandboxedTool({ bin: '/bin/sh', args: ['-c', LINK_PROBE, 'probe', c.root], cwd: c.root, env: { PATH: '/usr/bin:/bin', LANG: 'C' }, timeoutMs: 120_000, maxOutputBytes: 20_000_000 }, profile);
-        const parts = probe.stdout.split('\0'); const sep = parts.indexOf('TQ-SEP');
-        const links = parts.slice(0, Math.max(sep, 0)).map(l => join(c.root, l)); const reals = parts.slice(sep + 1, sep + 1 + links.length);
-        if (probe.status !== 'completed' || probe.truncated || sep < 0 || reals.length !== links.length || parts.length !== 2 * links.length + 2) return refuse(`could not resolve every symlink in the clean room (status ${probe.status}${probe.stderr ? `: ${probe.stderr.slice(0, 200)}` : ''})`);
-        const inRepo = (t: string) => t === c.root || t.startsWith(c.root + '/');
-        const leaving = links.filter((_l, i) => !inRepo(reals[i])).map(l => relative(c.root, l));
-        const inDeps = leaving.filter(l => roots.some(x => l === x || l.startsWith(x + '/'))), inTree = leaving.filter(l => !inDeps.includes(l));
-        if (inTree.length) return refuse(`the tree links outside the repository: ${inTree.slice(0, 5).join(', ')} — Verify would run code that is not in the tree`);
-        if (inDeps.length) return refuse(`inherited dependencies link outside the repository: ${inDeps.slice(0, 5).join(', ')} — install them into the repository (not npm link) or remove them from verify.inherit`);
-        // What a secret-NAMED link points to is masked, as resolved INSIDE the sandbox (a host-side resolution in the
-        // room misses targets that only the inherited mounts provide, Codex CR3 #1).
-        links.forEach((l, i) => { if (SECRET_READ_GLOBS.some(g => matchGlob(g, relative(c.root, l)))) hideFiles.push(reals[i]); });
-        // The marker is printed INSIDE the sandbox before the test command: its presence proves the sandbox started.
-        const r = await runSandboxedTool({ bin: '/bin/sh', args: ['-c', `echo ${SANDBOX_STARTED}; exec /bin/sh -c "$0"`, testCmd], cwd: c.root, env: { PATH: env.PATH, HOME: '/tmp', LANG: env.LANG }, timeoutMs: 15 * 60_000, maxOutputBytes: 2_000_000 }, profile);
-        const treeChanged = (await git.dirTree(room, base)) !== tree;
-        // Conclusive = the command ran in the sandbox, exited by itself with a test result (126/127 = not runnable,
-        // 128+n = signal) and its WHOLE output was kept (a truncated log hides why it failed — Codex RED re-review #2).
-        const started = r.stdout.startsWith(`${SANDBOX_STARTED}\n`);
-        const conclusive = started && !r.truncated && (r.status === 'completed' || r.status === 'failed') && r.exitCode !== null && r.exitCode < 126;
-        const firstLine = `${started ? r.stdout.slice(SANDBOX_STARTED.length + 1) : r.stdout}\n${r.stderr}`.split('\n').find(l => l.trim() !== '') ?? '';
-        return { passed: started && r.status === 'completed' && r.exitCode === 0, exitCode: r.exitCode, conclusive, couldNotRun: !started || (r.exitCode !== null && r.exitCode >= 126) || (r.exitCode === null && r.status !== 'timeout'), treeChanged, firstLine: firstLine.slice(0, 200),
-          log: `$ ${testCmd}  (clean room of tree ${tree.slice(0, 12)}: no network, .git read-only, HOME hidden, ${roots.length ? `inherited read-only: ${roots.join(', ')}` : 'no inherited dirs'}, ${hideFiles.length} secret file(s) masked)\nstatus=${r.status} exit=${r.exitCode}${r.truncated ? ' OUTPUT TRUNCATED' : ''}\n${r.stdout}\n${r.stderr}`.slice(-200_000) };
-      } finally { removeRoom(room); }
-    },
+    verify: (tree, roots) => cleanRoomVerify(c, git, { label: state.runId, base, testCmd, env }, tree, roots),
     workspace: {
       snapshot: async (roots) => {
         const entries = await git.ignoredEntries();
@@ -391,6 +344,67 @@ function deps(c: CliContext, state: RunState, git: GitWorkspace): WorkflowDeps {
     run: { cwd: c.root, env, timeoutMs: 20 * 60_000, maxOutputBytes: 8_000_000 },
     now: () => new Date(),
   };
+}
+
+/** What the clean room needs besides the tree: a label for its directory, the base commit, the command and the tests' environment. */
+export const VERIFY_TIMEOUT_MS = 15 * 60_000;
+export interface CleanRoomJob { timeoutMs?: number; label: string; base: string; testCmd: string | undefined; env: { PATH: string; HOME: string; LANG: string } }
+/**
+ * Verify's clean room (ADR-0014), the ONE implementation: a run's Verify and RED proof, and `taskquoin doctor --tests`
+ * on the current tree, all go through here — the tree materialized outside the workspace, mounted at the repository
+ * path in bubblewrap with no network, .git and the inherited dependency dirs read-only, HOME hidden, secrets masked.
+ */
+export async function cleanRoomVerify(c: Pick<CliContext, 'root' | 'store'>, git: GitWorkspace, o: CleanRoomJob, tree: string, roots: string[]) {
+  const no = verifyNotRun;
+  const refuse = (why: string) => ({ ...no(`TASKQUOIN — Verify refused: ${why}`), refusal: why });
+  const { base, testCmd, env } = o;
+  if (!testCmd) return no('no test command configured (verify.command, or the implementer\'s shell.run) — cannot verify, failing closed');
+  // Clean room (ADR-0014): the tree is materialized OUTSIDE the workspace (control store: agents cannot write it)
+  // and mounted at the repository path; only `.git` and the inherited dependency dirs come from the working dir.
+  const rooms = ensureTrustedDir(join(c.store.root, 'verify'), c.root);
+  const room = mkdtempSync(join(rooms, `${o.label}-`));
+  try {
+    try { await git.materialize(tree, room); } catch (e) { return no(`could not materialize tree ${tree.slice(0, 12)} in the clean room: ${(e as Error).message}`); }
+    const unfreezable = symlinkedRoot(c.root, roots); if (unfreezable) return refuse(unfreezable);
+    const scan = scanWorkspace(room);
+    if (!scan.complete) return refuse(`clean-room scan incomplete (${scan.problem}) — cannot mask every secret`);
+    const toVisible = (f: string) => (f === room || f.startsWith(room + '/') ? join(c.root, relative(room, f)) : f);
+    const hideFiles = scan.secretFiles.map(toVisible);
+    // Inherited dirs come from the working directory: scan them as content (their .git included) and mask their
+    // secrets, also behind secret-named links (Codex CR #3, CR2 #3).
+    for (const x of roots) {
+      const dep = scanWorkspace(join(c.root, x), 200_000, { includeRootGit: true });
+      if (!dep.complete) return refuse(`scan of inherited ${x} incomplete (${dep.problem}) — cannot mask every secret`);
+      hideFiles.push(...dep.secretFiles);
+    }
+    const profile = { writableRoot: room, mountAt: c.root, home: env.HOME, hideHome: true, readOnly: [join(c.root, '.git'), ...roots.map(x => join(c.root, x))], hideFiles, maskDirs: [...defaultMaskDirs(), c.store.root] };
+    // Links are resolved INSIDE the very sandbox the tests will get (realpath -m: every component physically,
+    // dangling ones included) — no emulation can drift from what tests see (Codex CR #1, CR2 #1).
+    const probe = await runSandboxedTool({ bin: '/bin/sh', args: ['-c', LINK_PROBE, 'probe', c.root], cwd: c.root, env: { PATH: '/usr/bin:/bin', LANG: 'C' }, timeoutMs: 120_000, maxOutputBytes: 20_000_000 }, profile);
+    const parts = probe.stdout.split('\0'); const sep = parts.indexOf('TQ-SEP');
+    const links = parts.slice(0, Math.max(sep, 0)).map(l => join(c.root, l)); const reals = parts.slice(sep + 1, sep + 1 + links.length);
+    if (probe.status !== 'completed' || probe.truncated || sep < 0 || reals.length !== links.length || parts.length !== 2 * links.length + 2) return refuse(`could not resolve every symlink in the clean room (status ${probe.status}${probe.stderr ? `: ${probe.stderr.slice(0, 200)}` : ''})`);
+    const inRepo = (t: string) => t === c.root || t.startsWith(c.root + '/');
+    const leaving = links.filter((_l, i) => !inRepo(reals[i])).map(l => relative(c.root, l));
+    const inDeps = leaving.filter(l => roots.some(x => l === x || l.startsWith(x + '/'))), inTree = leaving.filter(l => !inDeps.includes(l));
+    if (inTree.length) return refuse(`the tree links outside the repository: ${inTree.slice(0, 5).join(', ')} — Verify would run code that is not in the tree`);
+    if (inDeps.length) return refuse(`inherited dependencies link outside the repository: ${inDeps.slice(0, 5).join(', ')} — install them into the repository (not npm link) or remove them from verify.inherit`);
+    // What a secret-NAMED link points to is masked, as resolved INSIDE the sandbox (a host-side resolution in the
+    // room misses targets that only the inherited mounts provide, Codex CR3 #1).
+    links.forEach((l, i) => { if (SECRET_READ_GLOBS.some(g => matchGlob(g, relative(c.root, l)))) hideFiles.push(reals[i]); });
+    // The marker is printed INSIDE the sandbox before the test command: its presence proves the sandbox started.
+    const r = await runSandboxedTool({ bin: '/bin/sh', args: ['-c', `echo ${SANDBOX_STARTED}; exec /bin/sh -c "$0"`, testCmd], cwd: c.root, env: { PATH: env.PATH, HOME: '/tmp', LANG: env.LANG }, timeoutMs: o.timeoutMs ?? VERIFY_TIMEOUT_MS, maxOutputBytes: 2_000_000 }, profile);
+    const treeChanged = (await git.dirTree(room, base)) !== tree;
+    // Conclusive = the command ran in the sandbox, exited by itself with a test result (126/127 = not runnable,
+    // 128+n = signal) and its WHOLE output was kept (a truncated log hides why it failed — Codex RED re-review #2).
+    const started = r.stdout.startsWith(`${SANDBOX_STARTED}\n`);
+    const conclusive = started && !r.truncated && (r.status === 'completed' || r.status === 'failed') && r.exitCode !== null && r.exitCode < 126;
+    const firstLine = `${started ? r.stdout.slice(SANDBOX_STARTED.length + 1) : r.stdout}\n${r.stderr}`.split('\n').find(l => l.trim() !== '') ?? '';
+    // What the test command itself printed (the marker line removed), for `doctor --tests`; `log` stays the artifact.
+    const output = `${started ? r.stdout.slice(SANDBOX_STARTED.length + 1) : r.stdout}\n${r.stderr}`;
+    return { output, durationMs: r.durationMs, timedOut: r.status === 'timeout', truncated: r.truncated, passed: started && r.status === 'completed' && r.exitCode === 0, exitCode: r.exitCode, conclusive, couldNotRun: !started || (r.exitCode !== null && r.exitCode >= 126) || (r.exitCode === null && r.status !== 'timeout'), treeChanged, firstLine: firstLine.slice(0, 200),
+      log: `$ ${testCmd}  (clean room of tree ${tree.slice(0, 12)}: no network, .git read-only, HOME hidden, ${roots.length ? `inherited read-only: ${roots.join(', ')}` : 'no inherited dirs'}, ${hideFiles.length} secret file(s) masked)\nstatus=${r.status} exit=${r.exitCode}${r.truncated ? ' OUTPUT TRUNCATED' : ''}\n${r.stdout}\n${r.stderr}`.slice(-200_000) };
+  } finally { removeRoom(room); }
 }
 
 /**
@@ -452,7 +466,7 @@ function report(c: CliContext, s: RunState, o: { tail?: boolean } = {}): string[
     tail.push(`  ${t(gate === 'plan' ? 'workflow.report.fingerprintPlan' : 'workflow.report.fingerprintTree')}`, n(p.binding.slice(0, 12)));
   }
   if (s.status === 'interrupted') c.out(`  ${labels[2]}${c.onEvent ? '/resume' : `taskquoin resume ${n(s.runId)}`}`); // i18n-ok: command line to type
-  if (s.status === 'completed') c.out(t('workflow.report.committed', { commit: n(s.commit ?? ''), branch: n(s.branch ?? '') }));
+  if (s.status === 'completed') c.out(t('workflow.report.commitCreated', { commit: n((s.commit ?? '').slice(0, 12)), branch: n(s.branch ?? '') }));
   if (o.tail === false) return tail;
   for (const l of tail) c.out(l);
   return [];
@@ -485,9 +499,10 @@ export async function cmdRun(c: CliContext, git: GitWorkspace, request: string |
   if (pf) { c.err(t('workflow.cmdError', { command: 'run', message: pf.message })); if (pf.hint) c.err(pf.hint); return 1; }
   const runId = `run-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${randomBytes(3).toString('hex')}`;
   const branch = `taskquoin/${runId}`;
+  const startBranch = (await git.branchName())?.replace(/^taskquoin\/.*$/, ''); // by name, for the merge offered at the end (a detached HEAD has none)
   const base = await git.startRunBranch(branch);
   const proseLanguage = proseLanguageFor(currentLanguage());
-  const s0: RunState = { ...newRun(runId, request), branch, base, configDigest: configDigest(c.root), ...(proseLanguage ? { proseLanguage } : {}) };
+  const s0: RunState = { ...newRun(runId, request), branch, base, ...(startBranch ? { startBranch } : {}), configDigest: configDigest(c.root), ...(proseLanguage ? { proseLanguage } : {}) };
   onStart?.(runId);
   // At a terminal the command says at once that the run started and where to watch it; then one line per event.
   // (The console draws its own live view; a pipe gets the event lines alone, as before.)
@@ -541,6 +556,52 @@ export async function cmdApprove(c: CliContext, git: GitWorkspace, runId: string
   } catch (e) { c.err(t('workflow.cmdError', { command: 'approve', message: nLog((e as Error).message) })); return 1; }
 }
 
+/** A word of a command line to copy: quoted when it holds anything a shell could read as more than a name. */
+export const shellWord = (s: string): string => (/^[A-Za-z0-9._\/@+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+/**
+ * The two exact commands that bring a finished run into the branch it started from. The start branch is absent for a
+ * run started before it was recorded (or on a detached HEAD): a placeholder says so, never a guessed name.
+ */
+export function mergeCommands(s: RunState, divergent = false): [string, string] {
+  return [`git switch ${s.startBranch ? n(shellWord(s.startBranch)) : t('workflow.end.yourBranch')}`, `git merge ${divergent ? '' : '--ff-only '}${n(shellWord(s.branch ?? ''))}`]; // i18n-ok: command lines to type
+}
+const mergeHowTo = (s: RunState, divergent = false): string[] =>
+  [s.startBranch ? t('workflow.end.howTo', { start: n(s.startBranch) }) : t('workflow.end.howToUnknown'), ...mergeCommands(s, divergent).map(l => `  ${l}`)];
+
+/**
+ * The end of a completed run (ADR-0020): the commit is on the run's branch, nothing was pushed, and the two exact
+ * commands that bring it into the start branch are printed. At a terminal (`choose`), when the merge can be a
+ * fast-forward on a clean tree, the human is OFFERED to run them: a choice whose default and Esc do nothing. Yes runs
+ * `git switch <start>` then `git merge --ff-only taskquoin/<run>` through the git adapter (no repository hook runs,
+ * nothing is pushed). Otherwise — a pipe, a start branch that moved, is gone or unknown, a tree that is not clean —
+ * nothing is asked and nothing is done. A run that is not completed: nothing at all.
+ */
+export async function afterCommit(c: Pick<CliContext, 'store' | 'out'>, git: GitWorkspace, runId: string | undefined, choose?: (m: ChoiceModel) => Promise<number>): Promise<void> {
+  const s = runId ? loadRunState<RunState>(c.store, runId) : undefined;
+  if (!s || s.status !== 'completed' || !s.branch) return;
+  const start = n(s.startBranch ?? '');
+  let why: MergeRefusal | undefined; let detail: string | undefined;
+  try { why = await git.fastForwardRefusal(s.startBranch, s.branch); } catch (e) { why = 'failed'; detail = (e as Error).message; }
+  const howTo = () => { for (const l of mergeHowTo(s, why === 'not-fast-forward')) c.out(l); };
+  if (!why && choose) {
+    howTo();
+    c.out(t('workflow.end.hooks'));
+    const pick = await choose({ question: t('workflow.end.ask', { start }), options: [t('workflow.end.no'), t('workflow.end.yes')], initial: 0, cancel: 0 });
+    if (pick !== 1) return; // later: the two commands are on screen
+    const r = await git.mergeFastForward(s.startBranch, s.branch);
+    if (r.merged) { c.out(t('workflow.end.merged', { start, commit: n(r.head.slice(0, 12)) })); return; }
+    why = r.why; detail = r.detail;
+    if (!why) return;
+  }
+  if (why === 'already-merged') { c.out(t('workflow.end.alreadyMerged', { start })); return; }
+  if (why === 'dirty') c.out(t('workflow.end.refusedDirty'));
+  else if (why === 'other-worktree') c.out(t('workflow.end.refusedWorktree', { start }));
+  else if (why === 'not-fast-forward') c.out(t('workflow.end.refusedNotFastForward', { start }));
+  else if (why === 'unknown-branch' && s.startBranch) c.out(t('workflow.end.refusedUnknown', { start }));
+  else if (why === 'failed') c.out(t('workflow.end.refusedFailed', { reason: nLog((detail || `${s.branch}?`).trim().slice(0, 300)) }));
+  howTo(); // a start branch never recorded: the heading itself says so
+}
+
 /** A killed run: record `run.interrupted` and the history entry (once the lock proves nobody owns the run), and save it. */
 function recordInterruption(c: CliContext, s: RunState, reason: string): RunState {
   const s1 = interrupt(s, reason, new Date());
@@ -591,6 +652,7 @@ export function cmdStatus(c: CliContext, runId?: string, json = false): number {
   const judges = [...new Set([...wf.challengers, ...wf.reviewers])].map(judge).join(', ');
   if (c.cfg.workflow) c.out(`  ${t('workflow.judges', { list: judges })}`); // default projects: no line
   for (const h of s.history) c.out(`  ${n(h.at)}  ${n(h.node).padEnd(15)} ${n(h.outcome)}`);
+  if (s.status === 'completed') for (const l of mergeHowTo(s)) c.out(l);
   for (const l of tail) c.out(l);
   return 0;
 }

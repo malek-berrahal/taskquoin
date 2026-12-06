@@ -107,8 +107,15 @@ $ taskquoin approve run-20261122T132559-8697a2 commit --expect 909645eeb0a1 --as
 You must be on the run's branch (`taskquoin/<run id>`, created by `run`) to approve the commit. When it completes:
 
 ```
-Committed <commit> on taskquoin/<run id> — merge it yourself when ready (nothing was pushed).
+Commit <commit> created on branch taskquoin/<run id>. Nothing was pushed.
+To bring it into <start branch>, type:
+  git switch <start branch>
+  git merge --ff-only taskquoin/<run id>
 ```
+
+In a terminal Taskquoin then asks `Merge into <start branch>?`. `No, later` is selected first and does nothing;
+`Yes, merge here (local, nothing is pushed)` runs exactly those two commands, without your git hooks. The question
+appears only when the merge is a fast-forward and the folder is clean; a script or a pipe is never asked.
 
 ![the resulting commit](../assets/screens/en/commit.svg)
 

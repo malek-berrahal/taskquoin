@@ -32,7 +32,7 @@ export interface CenterScreen { render(caps: Caps, height: number): string[]; /*
  * `approveHere`: this dashboard can approve (the approval center, `p`); else the Approvals panel names /approve and
  * taskquoin approve. `quit`: the question asked when quitting while a `taskquoin approve` process still runs.
  */
-export interface UiState { screen: 'main' | 'viewer' | 'center' | 'agent'; focus: Focus; tab: 'runs' | 'agents' | 'events'; pos: Record<Focus, number>; help: boolean; /** The squad's office (`s`) instead of the panels. */ squad?: boolean; notice?: string; viewer?: ViewerState; center?: CenterScreen; approveHere?: boolean; quit?: { short: string; pid: number };
+export interface UiState { screen: 'main' | 'viewer' | 'center' | 'agent'; focus: Focus; tab: 'runs' | 'agents' | 'events'; pos: Record<Focus, number>; help: boolean; /** The squad's office (`s`) instead of the panels. */ squad?: boolean; notice?: string; mergeInstructions?: string[]; viewer?: ViewerState; center?: CenterScreen; approveHere?: boolean; quit?: { short: string; pid: number };
   /** The view of one agent (wave 3a): `1 2 3`, or Enter on the Agents panel. */ agent?: AgentViewState }
 export type Mode = 'wide' | 'stacked' | 'narrow' | 'too-small';
 
@@ -318,7 +318,13 @@ export function renderDashboard(m: DashboardModel, ui: UiState, caps: Caps, now:
       // the last row is the centre's key bar: its keys in its state, and the reminder that none approves on its own
       const top = topBar(m, caps);
       const bar = renderFooter(barKeys('center', caps, ui.center.state?.() ?? 'form'), t('reading.help.noKey'), caps);
-      lines = mode === 'narrow' ? [top, ...ui.center.render(caps, caps.rows - 2), bar] : [top, '', ...ui.center.render(caps, caps.rows - 3), bar];
+      const merge = (ui.mergeInstructions?.flatMap(line => wrap(line.trim(), caps.columns)) ?? []).slice(0, Math.max(0, caps.rows - 8));
+      const header = mode === 'narrow' ? [top] : [top, ''];
+      lines = [...header, ...ui.center.render(caps, caps.rows - header.length - merge.length - 1), ...merge, bar];
+    }
+    if (ui.screen === 'main' && ui.mergeInstructions?.length) {
+      const merge = ui.mergeInstructions.flatMap(line => wrap(line.trim(), caps.columns));
+      lines.splice(caps.rows - 1 - merge.length, merge.length, ...merge);
     }
     if (ui.help && ui.screen !== 'center') lines = overlay(lines, ui, caps);
     if (ui.quit) lines = boxOver(lines, quitBox(ui.quit, caps), caps);

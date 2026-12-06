@@ -54,6 +54,8 @@ export interface RunState {
   commit?: string;
   /** Orchestrator bookkeeping. */
   branch?: string; base?: string; configDigest?: string;
+  /** The NAME of the branch the run started from (the local merge offered at the end); absent for a run started on a detached HEAD or before this was recorded. */
+  startBranch?: string;
   reason?: string;
   history: { node: NodeId; outcome: string; at: string }[];
 }

@@ -182,7 +182,6 @@
   "workflow.report.resumeLabel": "המשיכו אותו:",
   "workflow.report.bindingPlan": "(plan sha256 {hash})",
   "workflow.report.bindingTree": "(git tree {hash})",
-  "workflow.report.committed": "בוצע commit ל-{commit} על {branch} — מזגו אותו בעצמכם כשתהיו מוכנים (דבר לא נדחף).",
   "workflow.switchBranch": "עברו קודם ל-{branch}",
   "workflow.configChanged": "taskquoin.yaml השתנה מאז תחילת ההרצה — התחילו הרצה חדשה",
   "workflow.usage.run": "שימוש: taskquoin run \"<בקשה>\"",
