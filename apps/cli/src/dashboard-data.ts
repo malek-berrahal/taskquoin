@@ -12,7 +12,7 @@ import { lstatSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pendingApproval, projectRun, runIdTime, type RunState, type RunView, type WorkflowStatus } from '@taskquoin/application';
 import type { SquadMember } from '@taskquoin/application';
-import { getArtifact, listRuns, readEvents, readRegularFile, type RepoStore } from '@taskquoin/store-fs';
+import { ACTIVITY_FILE, getArtifact, listRuns, readActivity, readEvents, readRegularFile, type RepoStore } from '@taskquoin/store-fs';
 import { t } from './i18n/index.ts';
 import { parseDiff, textDocs, type Doc } from './tui/components/diff-viewer.ts';
 import { n, neutralize, type Neutral } from './tui/neutral.ts';
@@ -24,6 +24,7 @@ import { runState, statusWord, type Liveness, type RunStatusView } from './tui/c
 import { mascotOf } from './tui/components/mascots.ts';
 import { stepLabel } from './tui/components/timeline.ts';
 import { duration } from './tui/text.ts';
+import { agentLanes, agentOrder, type AgentLane, type AgentViewModel } from './tui/components/agent-view.ts';
 import type { StateName } from './tui/tokens.ts';
 import type { DeskCard, OfficeLog, OfficeModel } from './tui/components/squad-office.ts';
 
@@ -31,10 +32,15 @@ import type { DeskCard, OfficeLog, OfficeModel } from './tui/components/squad-of
 export interface DashStatic { version: string; repo: string; branch?: string; clean?: boolean; acceptedRisks: string[]; squad: SquadMember[]; runtimeVersions: Record<string, string>; checkedAt: string }
 export interface RunEntry { runId: string; short: string; status: RunStatusView; request: string; startedAt: string; waiting?: 'plan' | 'commit'; liveness?: Liveness }
 /** `runId` is the run's directory id: what the centre approves (a state.json naming another run is unreadable). */
-export interface SelectedRun { runId: string; view: RunView<Neutral>; request: string; reason?: string; marked: number; events: EventLine[]; skipped: number; cut: boolean; liveness: Liveness; gone?: true; /** The office's event log (oldest first). */ squadLog?: OfficeLog[] }
+export interface SelectedRun { runId: string; view: RunView<Neutral>; request: string; reason?: string; marked: number; events: EventLine[]; skipped: number; cut: boolean; liveness: Liveness; gone?: true; /** The office's event log (oldest first). */ squadLog?: OfficeLog[];
+  /** What each agent did (wave 3a): its turns from events.jsonl and its gestures and messages from activity.jsonl, neutral. */
+  agents?: { lanes: AgentLane[]; capped?: number; cut?: boolean } }
 export interface DashboardModel { fixed: DashStatic; runs: RunEntry[]; selected?: SelectedRun; lastChange: string; readError?: string }
 
 export const MAX_RUNS = 50;
+/** The activity journal is read from its last MiB, at most this many lines (it is capped at 2 MiB when written). */
+export const MAX_ACTIVITY = 5000;
+const ACTIVITY_TAIL_BYTES = 1024 * 1024;
 export const MAX_EVENTS = 1000;
 const TAIL_BYTES = 512 * 1024;
 const STATE_MAX_BYTES = 4 * 1024 * 1024;
@@ -91,7 +97,8 @@ export const doingOf = (agent: string): string => (agent === 'planner' ? t('squa
  */
 export function officeLog(e: Record<string, unknown>): OfficeLog | undefined {
   const type = typeof e.type === 'string' ? e.type : undefined;
-  if (type === undefined || type === 'node.transition') return undefined;
+  // the agents' live activity (wave 3a) is the desk's note and the run's indented lines, never the office's log
+  if (type === undefined || type === 'node.transition' || type === 'agent.gesture' || type === 'agent.message') return undefined;
   const base = eventLine(e);
   const at = base.at === '' ? {} : { at: base.at };
   const agent = typeof e.agent === 'string' ? e.agent : undefined;
@@ -157,6 +164,19 @@ export function officeOfDashboard(m: DashboardModel, now: number): OfficeModel {
   };
 }
 
+// ---- the view of one agent (wave 3a) ----------------------------------------------------------------------------
+
+/** The agents in the order of the desks and the digits: Archi, Bino, Pipo, then the extra judges. */
+export const squadOrder = (fixed: DashStatic): string[] => agentOrder(fixed.squad.map((s) => s.agent).filter((a): a is string => typeof a === 'string' && a !== ''));
+
+/** What the view of one agent shows for the selected run; the lanes are the squad's even before its first event. */
+export function agentModel(m: DashboardModel): AgentViewModel {
+  const sel = m.selected;
+  if (!sel) return { lanes: [] };
+  const lanes = sel.agents?.lanes ?? agentLanes(squadOrder(m.fixed), [], [], m.fixed.squad);
+  return { lanes, run: { short: n(sel.runId.split('-').at(-1) || sel.runId), live: sel.liveness === 'live' }, ...(sel.agents?.capped !== undefined ? { capped: sel.agents.capped } : {}), ...(sel.agents?.cut ? { cut: true } : {}) };
+}
+
 // ---- agent rows --------------------------------------------------------------------------------------------------
 
 /** The Agents panel's rows: the squad with each agent's runtime version, last model and, when live, its running step. */
@@ -202,7 +222,7 @@ function lockPid(store: RepoStore, id: string): number | undefined {
 
 const BINDING_RE = /^[0-9a-f]{40,64}$/;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const OPTIONAL_STRINGS = ['request', 'reason', 'branch', 'commit', 'reviewedTree'] as const;
+const OPTIONAL_STRINGS = ['request', 'reason', 'branch', 'startBranch', 'commit', 'reviewedTree'] as const;
 
 /**
  * state.json of run `id` (its directory), read now, and its shape: the one check between the store and every reader
@@ -232,14 +252,15 @@ function readStateFile(store: RepoStore, id: string): RunState {
  * The gate a run waits for and its binding, read from state.json NOW (never the cached model); undefined when none or
  * unreadable. `at`: when it started waiting (the run's last history entry), for the stale screen's re-verify time.
  */
-export function freshPending(store: RepoStore, runId: string): { gate: 'plan' | 'commit'; binding: string; at?: string } | undefined {
+export function freshPending(store: RepoStore, runId: string): { gate: 'plan' | 'commit'; binding: string; artifact: string; at?: string } | undefined {
   try {
     if (!validId(runId)) return undefined;
     const state = readStateFile(store, runId);
     const p = pendingApproval(state);
     if (!p || !BINDING_RE.test(p.binding)) return undefined; // a binding is a hash, or there is none
     const at = Array.isArray(state.history) ? state.history.at(-1)?.at : undefined;
-    return { gate: p.node === 'approve-plan' ? 'plan' : 'commit', binding: p.binding, ...(typeof at === 'string' ? { at } : {}) };
+    const artifact = p.node === 'approve-plan' ? 'plan' : `diff-${state.attempts}`;
+    return { gate: p.node === 'approve-plan' ? 'plan' : 'commit', binding: p.binding, artifact, ...(typeof at === 'string' ? { at } : {}) };
   } catch { return undefined; }
 }
 
@@ -280,10 +301,32 @@ const highest = (names: string[], prefix: string): number | undefined => {
  * `taskquoin show` route) and re-hashed. `binding` is
  * the commit gate's tree hash when the run waits at commit and the artifact is its `diff-<attempts>`.
  */
-export function loadDocs(store: RepoStore, runId: string, which: 'review' | 'verify'): { title: string; artifact: string; sha: string; docs: Doc[]; binding?: string } | { error: string } {
+export interface LoadedDocs { title: string; artifact: string; sha: string; docs: Doc[]; binding?: string; /** The first documents that ARE the artifact (its files); the ones after are there to read, and never count for "read to the end". */ required?: number }
+
+/** One artifact per name, opened once and re-hashed; an error string when one cannot be shown. */
+function readArtifacts(store: RepoStore, runId: string, arts: Record<string, string>, picked: string[]): { name: string; text: string }[] | { error: string } {
+  const shaOf = (name: string): string | undefined => (typeof arts[name] === 'string' && SHA_RE.test(arts[name]!) ? arts[name] : undefined);
+  for (const name of picked) if (shaOf(name) === undefined) return { error: t('dashboard.viewer.unreadable', { artifact: n(name), run: n(runId) }) };
+  const texts: { name: string; text: string }[] = [];
+  for (const name of picked) {
+    try { texts.push({ name, text: getArtifact(store, shaOf(name)!, { maxBytes: MAX_ARTIFACT_BYTES }).toString('utf8') }); }
+    catch (e) {
+      const { code, size, message } = (e ?? {}) as { code?: unknown; size?: unknown; message?: unknown };
+      if (code === 'EFBIG' && typeof size === 'number') return { error: t('dashboard.viewer.tooBig', { artifact: n(name), size: (size / 1048576).toFixed(1), run: n(runId) }) };
+      const mismatch = /hash mismatch/.test(String(message));
+      return { error: t(mismatch ? 'dashboard.viewer.mismatch' : 'dashboard.viewer.unreadable', { artifact: n(name), run: n(runId) }) };
+    }
+  }
+  return texts;
+}
+
+export function loadDocs(store: RepoStore, runId: string, which: 'review' | 'verify'): LoadedDocs | { error: string } {
   if (!validId(runId)) return { error: t('dashboard.viewer.noRun') };
   let state: RunState;
   try { state = readStateFile(store, runId); } catch { return { error: t('dashboard.data.stateInvalid') }; }
+  if (which === 'review' && state.status === 'waiting-approval' && (state.current === 'approve-plan' || state.current === 'approve-commit')) {
+    return loadReading(store, runId, state.current === 'approve-plan' ? 'plan' : 'diff');
+  }
   const arts = state.artifacts ?? {};
   const names = Object.keys(arts);
   const short = n(runId.split('-').at(-1) ?? runId);
@@ -298,23 +341,50 @@ export function loadDocs(store: RepoStore, runId: string, which: 'review' | 'ver
     else { picked = ['plan', 'challenge'].filter((k) => k in arts); titleKey = 'dashboard.viewer.titlePlan'; }
   }
   if (picked.length === 0) return { error: t('dashboard.viewer.none') };
-  const shaOf = (name: string): string | undefined => (typeof arts[name] === 'string' && SHA_RE.test(arts[name]!) ? arts[name] : undefined);
-  for (const name of picked) if (shaOf(name) === undefined) return { error: t('dashboard.viewer.unreadable', { artifact: n(name), run: n(runId) }) };
-  const texts: { name: string; text: string }[] = [];
-  for (const name of picked) {
-    try { texts.push({ name, text: getArtifact(store, shaOf(name)!, { maxBytes: MAX_ARTIFACT_BYTES }).toString('utf8') }); }
-    catch (e) {
-      const { code, size, message } = (e ?? {}) as { code?: unknown; size?: unknown; message?: unknown };
-      if (code === 'EFBIG' && typeof size === 'number') return { error: t('dashboard.viewer.tooBig', { artifact: n(name), size: (size / 1048576).toFixed(1), run: n(runId) }) };
-      const mismatch = /hash mismatch/.test(String(message));
-      return { error: t(mismatch ? 'dashboard.viewer.mismatch' : 'dashboard.viewer.unreadable', { artifact: n(name), run: n(runId) }) };
-    }
-  }
+  const texts = readArtifacts(store, runId, arts, picked);
+  if ('error' in texts) return texts;
   let docs = asDiff ? parseDiff(texts[0]!.text) : textDocs(texts);
   if (docs.length === 0) docs = textDocs(texts);
   const pending = pendingApproval(state);
-  const binding = asDiff && pending?.node === 'approve-commit' && picked[0] === `diff-${state.attempts}` && BINDING_RE.test(pending.binding) ? pending.binding : undefined;
-  return { title: t(titleKey, { run: short }), artifact: picked[0]!, sha: shaOf(picked[0]!)!, docs, ...(binding !== undefined ? { binding } : {}) };
+  const isPlan = !asDiff && which === 'review' && picked[0] === 'plan';
+  const binding = asDiff && pending?.node === 'approve-commit' && picked[0] === `diff-${state.attempts}` && BINDING_RE.test(pending.binding) ? pending.binding
+    : isPlan && pending?.node === 'approve-plan' && pending.binding === arts.plan && BINDING_RE.test(pending.binding) ? pending.binding : undefined;
+  // the plan alone is what the plan approval binds: the challenge after it is there to read
+  return { title: t(titleKey, { run: short }), artifact: picked[0]!, sha: arts[picked[0]!]!, docs, ...(binding !== undefined ? { binding } : {}), ...(isPlan ? { required: 1 } : {}) };
+}
+
+/**
+ * What `/plan`, `/diff` and `taskquoin view` show (ADR-0020), always the latest attempt: `plan` is the plan, then the
+ * reviewer's challenge as the next document; `diff` is the code changed (one document per file), then the verify log,
+ * the RED proof and the reviews of the same attempt as the next documents. `required` counts the documents that are
+ * the artifact itself — the ones "read to the end" is about. `binding` is the pending approval's hash when what is
+ * shown is exactly what waits: the plan at the plan gate, the diff of the current attempt at the commit gate.
+ */
+export function loadReading(store: RepoStore, runId: string, what: 'plan' | 'diff'): LoadedDocs | { error: string } {
+  if (!validId(runId)) return { error: t('dashboard.viewer.noRun') };
+  let state: RunState;
+  try { state = readStateFile(store, runId); } catch { return { error: t('dashboard.data.stateInvalid') }; }
+  const arts = state.artifacts ?? {};
+  const names = Object.keys(arts);
+  const short = n(runId.split('-').at(-1) ?? runId);
+  const pending = pendingApproval(state);
+  if (what === 'plan') {
+    const picked = ['plan', 'challenge'].filter((k) => k in arts);
+    if (picked[0] !== 'plan') return { error: t('dashboard.viewer.none') };
+    const texts = readArtifacts(store, runId, arts, picked);
+    if ('error' in texts) return texts;
+    const binding = pending?.node === 'approve-plan' && pending.binding === arts.plan && BINDING_RE.test(pending.binding) ? pending.binding : undefined;
+    return { title: t('dashboard.viewer.titlePlan', { run: short }), artifact: 'plan', sha: arts.plan!, docs: textDocs(texts), required: 1, ...(binding !== undefined ? { binding } : {}) };
+  }
+  const d = pending?.node === 'approve-commit' ? state.attempts : highest(names, 'diff');
+  if (d === undefined || !(`diff-${d}` in arts)) return { error: t('reading.noDiff') };
+  const after = [`verify-${d}`, `red-${d}`, `ignored-${d}`, ...names.filter((k) => k === `review-${d}` || k.startsWith(`review-${d}-`)).sort(), `signals-${d}`, 'signals'].filter((k) => k in arts);
+  const texts = readArtifacts(store, runId, arts, [`diff-${d}`, ...after]);
+  if ('error' in texts) return texts;
+  let files = parseDiff(texts[0]!.text);
+  if (files.length === 0) files = textDocs([texts[0]!]);
+  const binding = pending?.node === 'approve-commit' && d === state.attempts && BINDING_RE.test(pending.binding) ? pending.binding : undefined;
+  return { title: t('dashboard.viewer.titleDiff', { run: short }), artifact: `diff-${d}`, sha: arts[`diff-${d}`]!, docs: [...files, ...textDocs(texts.slice(1))], required: files.length, ...(binding !== undefined ? { binding } : {}) };
 }
 
 const stampOf = (path: string, link = false): string => {
@@ -322,7 +392,7 @@ const stampOf = (path: string, link = false): string => {
 };
 
 interface Row { stamp: string; entry?: RunEntry }
-interface Sel { id: string; stateStamp: string; evStamp: string; selected?: SelectedRun; readError?: string }
+interface Sel { id: string; stateStamp: string; evStamp: string; actStamp: string; selected?: SelectedRun; readError?: string }
 
 export function createWatcher(store: RepoStore, fixed: DashStatic, o: { runId?: string; now: () => Date; isAlive?: (pid: number) => boolean | undefined }): { model(): DashboardModel; poll(): boolean; select(runId: string): void } {
   const isAlive = o.isAlive ?? defaultIsAlive;
@@ -367,7 +437,16 @@ export function createWatcher(store: RepoStore, fixed: DashStatic, o: { runId?: 
     const req = neutralize(reqText, { singleLine: true }); marked += req.marked;
     const events = raw.map(eventLine).reverse();
     for (const e of events) marked += e.marked;
-    return { runId: id, view: shown.view, request: req.text, ...(shown.view.reason !== undefined ? { reason: shown.view.reason } : {}), marked, events, skipped, cut, liveness: lv(state.status), squadLog: raw.map(officeLog).filter((l): l is OfficeLog => l !== undefined).slice(-SQUAD_LOG_MAX) };
+    return { runId: id, view: shown.view, request: req.text, ...(shown.view.reason !== undefined ? { reason: shown.view.reason } : {}), marked, events, skipped, cut, liveness: lv(state.status), squadLog: raw.map(officeLog).filter((l): l is OfficeLog => l !== undefined).slice(-SQUAD_LOG_MAX),
+      agents: agentsOf(id, raw) };
+  };
+  /** Each agent's lane: its turns (events.jsonl) and what it did in them (activity.jsonl, its tail; unreadable → none). */
+  const agentsOf = (id: string, raw: Record<string, unknown>[]): NonNullable<SelectedRun['agents']> => {
+    let activity: Record<string, unknown>[] = []; let cutAct = false;
+    try { const r = readActivity(store, id, { max: MAX_ACTIVITY, tailBytes: ACTIVITY_TAIL_BYTES }); activity = r.events; cutAct = r.cut; } catch { activity = []; }
+    const capped = activity.find((e) => e.type === 'activity.capped');
+    const cap = capped && typeof capped.maxBytes === 'number' && Number.isFinite(capped.maxBytes) ? capped.maxBytes : undefined;
+    return { lanes: agentLanes(squadOrder(fixed), raw, activity, fixed.squad), ...(cap !== undefined ? { capped: cap } : {}), ...(cutAct ? { cut: true } : {}) };
   };
 
   /** Rebuild what the stamps say changed; returns the new composite key. */
@@ -386,9 +465,10 @@ export function createWatcher(store: RepoStore, fixed: DashStatic, o: { runId?: 
     if (want !== undefined && validId(want)) {
       const id = want;
       const dir = stampOf(join(store.runs, id)), state = stampOf(join(store.runs, id, 'state.json'), true), ev = stampOf(join(store.runs, id, 'events.jsonl'), true);
+      const act = stampOf(join(store.runs, id, ACTIVITY_FILE), true);
       const same = sel?.id === id;
-      if (!same || sel!.stateStamp !== state || sel!.evStamp !== ev) {
-        const next: Sel = { id, stateStamp: state, evStamp: ev };
+      if (!same || sel!.stateStamp !== state || sel!.evStamp !== ev || sel!.actStamp !== act) {
+        const next: Sel = { id, stateStamp: state, evStamp: ev, actStamp: act };
         if (state === '-' && dir === '-') {
           if (same && sel!.selected) next.selected = { ...sel!.selected, gone: true };
         } else {
@@ -400,7 +480,7 @@ export function createWatcher(store: RepoStore, fixed: DashStatic, o: { runId?: 
         const lv = liveness(id, 'running'); // the process dying changes no file: it is probed on every poll
         if (sel!.selected.liveness !== lv) sel = { ...sel!, selected: { ...sel!.selected, liveness: lv } };
       }
-      parts.push(`sel=${id}:${dir}:${state}:${ev}:${sel!.selected?.liveness ?? ''}`);
+      parts.push(`sel=${id}:${dir}:${state}:${ev}:${act}:${sel!.selected?.liveness ?? ''}`);
     } else { sel = undefined; parts.push('sel=none'); }
     return parts.join('|');
   };

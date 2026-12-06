@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026.12.2 — 2026-12-06
+
+### Added
+- **Vercel's `cli-ux` skill for this repository's own development** (`.claude/skills/cli-ux`, Apache-2.0, `vercel/vercel@84878e5`): general rules for CLI errors, prompts and consent, modes, output streams and exit codes. Body and references word for word, the description adapted (the Vercel-specific parts do not apply; `tui-design-expert` wins). Pinned by hash in a test. Not shipped in the npm package.
+- Open an agent from the current run with `/agent <n|name>` when the console is ready for input.
+- Open the plan or latest diff in the console with `/plan` or `/diff`, or from the CLI with
+  `taskquoin view [<run>] [plan|diff]`. Supporting review documents are available in the viewer.
+- **The agents' work, live**: under each step line, the console and `taskquoin run` show what the agent does during its turn, as its runtime streams it — gestures (`Archi › reads composer.json`, `runs npm test — failed or refused`) and its messages, under a draft notice (what you approve is the final text, with its fingerprint), then a line of real counts. Never a tool's result, never Taskquoin's instructions; every path, command and message goes through the neutraliser at the source. Below 70 columns gestures are grouped; at most one write every 100 ms; lines are only appended, so it works with `TERM=dumb` and in a pipe (messages printed whole there). Claude Code, Codex and OpenCode streams are read line by line as they arrive; the measured command lines are unchanged.
+- **The view of one agent in the Dashboard**: `1` `2` `3` (Archi, Bino, Pipo; an extra judge takes the next digit) or `Enter` on the Agents panel show one agent's turns, gestures and messages full screen; `Tab` the next agent, `f` follows the end, `0` / `q` / `Esc` back to the panels. Read-only.
+- **The run's activity journal** `runs/<run-id>/activity.jsonl` in the control store (mode `0600`, never in the repository): the gestures and messages, neutralised, capped at 2 MiB per run (16 000 characters per message); a full journal never stops a run. What it stores and never stores: `docs/guides/security.md`.
+
+### Changed
+- **One release workflow** ([RELEASING.md](RELEASING.md)): one feature per pull request into the month's `release/YYYY.MM`, which reaches `main` by a merge commit; versions are tagged on main only. CI now also runs on pushes to the release branches, and the release workflow refuses a tag that is not on main.
+- Terminal approvals require reading the complete plan or diff in the viewer. Choose **Approve the plan** at the
+  plan gate or enter the displayed word at the commit gate. Plain console sessions retain `/show` and hash
+  confirmation. Scripts still use `--expect`.
+- **The local merge, offered at the end of a run** (owner decision, ADR-0020): a run records the name of the branch it started from. Once the commit is approved and created, Taskquoin prints the two exact commands that bring it into that branch (`git switch <branch>`, `git merge --ff-only taskquoin/<run>`). In a terminal (`taskquoin approve`, `taskquoin resume`, the console) it then asks `Merge into <branch>?`: `No, later` is selected first and does nothing; `Yes, merge here (local, nothing is pushed)` runs exactly those two commands, without the repository's git hooks. Nothing is asked, and nothing is done, when the folder is not clean, the branch received other commits, it no longer exists or was not recorded (older runs): the reason and the two commands are printed. A script or a pipe is never asked. Taskquoin still never pushes.
+- **`taskquoin doctor --tests`**: your `verify.command` tried once in the same clean room as Verify (no network, HOME hidden), on the working tree, with no agent. It prints the real exit code, the duration, the counts the runner states and the first error lines (neutralised); on a failure, that the clean room has no network and no local database, and where `verify.command` is set. For PHP it suggests `vendor/bin/phpunit --testsuite <name>` from the suites of `phpunit.xml(.dist)`, never tried. `taskquoin init` offers to try the tests (`No, later` first) and prints the PHP suggestion. While the last try of the current configuration failed, the squad's Tester shows `blocked` in `doctor` and the console (the result is kept in the control store, outside the repository).
+- "merge it yourself" is gone from the end of a run, `status` and the docs: the two exact git commands replace it.
+
 ## 2026.12.1 — 2026-12-05
 
 ### Added

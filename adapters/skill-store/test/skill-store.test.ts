@@ -98,3 +98,10 @@ test('the shipped first-party lock matches the skills on disk (run `npm run skil
 test("the project's own Claude Code copies of the bundled skills (.claude/skills) are the shipped ones", () => {
   for (const n of ['ponytail', 'unslop']) assert.equal(treeHash(readSkillDir(fileURLToPath(new URL(`../../../.claude/skills/${n}`, import.meta.url)))), firstPartyLock()[n], n);
 });
+
+// cli-ux is for this repository's own development only (not shipped): vercel/vercel@84878e5,
+// packages/cli/.agents/skills/cli-ux, Apache-2.0. Body and references word for word; only the frontmatter description
+// was adapted (it says the Vercel-specific parts do not apply and that tui-design-expert wins). A change is deliberate.
+test("the project's Claude Code copy of Vercel's cli-ux skill is the pinned one", () => {
+  assert.equal(treeHash(readSkillDir(fileURLToPath(new URL('../../../.claude/skills/cli-ux', import.meta.url)))), 'sha256:6820775c26d55744a44ece2e434c255b5af55745fdc08423a969e8fe59e1d29a');
+});

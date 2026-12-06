@@ -427,8 +427,9 @@ correspondrait plus et Taskquoin refuserait. C'est aussi ce que le commit enregi
 auditer plus tard ce qu'une personne a approuvé.
 
 > [!NOTE]
-> `--expect` n'est pas un mot de passe. C'est la preuve que vous avez regardé l'artefact sur lequel le système s'apprête
-> à agir : vous le copiez depuis `status` après lecture. Dans la [console](../getting-started/console.md), vous le retapez pour confirmer.
+> Dans un terminal, `taskquoin approve` ouvre la visionneuse pour l’approbation en attente. Lisez le plan en entier,
+> puis choisissez **Approuver le plan**. Pour le commit, lisez chaque fichier du diff et tapez le mot affiché.
+> Les commandes ci-dessous illustrent l’approbation par empreinte. `--expect` lie votre accord au plan ou à l’arbre examiné.
 
 Approuvez :
 
@@ -555,9 +556,14 @@ Si vous êtes satisfait, approuvez avec le hash de `status` :
 
 ```shell
 $ taskquoin approve run-20261122T132108-d17040 commit --expect 909645eeb0a1 --as you
-Run run-20261122T132108-d17040 — completed at done (attempt 1, branch taskquoin/run-20261122T132108-d17040)
-Committed a3c6b801de5f4356750f53870557e2fdd19958ee on taskquoin/run-20261122T132108-d17040 — merge it yourself when ready (nothing was pushed).
+Run run-20261122T132108-d17040 — completed à done (tentative 1, branche taskquoin/run-20261122T132108-d17040)
+Commit a3c6b801de5f créé sur la branche taskquoin/run-20261122T132108-d17040. Rien n'a été poussé.
+Pour le récupérer dans main, tapez :
+  git switch main
+  git merge --ff-only taskquoin/run-20261122T132108-d17040
 ```
+
+Dans un terminal, une question suit ces lignes : voir l'[étape 9](#étape-9--fusionner-le-résultat).
 
 `approve … commit` doit être lancé alors que le dépôt est sur la branche de l'exécution (`taskquoin/<run>`) ; sinon il
 répond `switch to taskquoin/<run> first`. Taskquoin relit l'arbre de travail avant de commiter. Si quelque chose a changé
@@ -601,8 +607,28 @@ Les trailers sont la piste d'audit, dans le commit lui-même :
 
 ## Étape 9 : fusionner le résultat
 
-Taskquoin **ne pousse jamais** et ne fusionne jamais dans votre branche. Le commit est sur `taskquoin/<run>`, la branche
-sur laquelle vous êtes. Fusionnez-le vous-même, ou ouvrez une pull request depuis cette branche :
+Taskquoin **ne pousse jamais**. Le commit est sur `taskquoin/<run>`, la branche sur laquelle vous êtes. À la fin du run,
+Taskquoin affiche les deux commandes exactes qui le ramènent dans la branche de départ (ici `main`). Dans un terminal,
+il propose ensuite de les lancer pour vous :
+
+```text
+Oui lance ces deux commandes ici, sans vos hooks git. Rien n'est poussé. Besoin de vos hooks ? Choisissez Non et tapez les commandes vous-même.
+  Fusionner dans main ?
+  › 1. Non, plus tard
+    2. Oui, fusionner ici (local, rien n'est poussé)
+  ↑↓ choisir · Entrée valider · Échap : Non, plus tard
+```
+
+- **Non, plus tard** est sélectionné d'abord : Entrée seule, Échap et Ctrl+C ne changent rien. Les deux commandes
+  restent à l'écran.
+- **Oui** lance exactement `git switch main` puis `git merge --ff-only taskquoin/<run>`, dans ce dossier. Rien n'est
+  poussé.
+- La question n'est posée que si la fusion est une avance rapide et que votre dossier est propre. Sinon rien n'est
+  fait : Taskquoin dit pourquoi (changements non enregistrés, `main` a reçu d'autres commits, branche disparue) et
+  affiche les deux commandes.
+- Dans un script ou un tube, rien n'est demandé ni fusionné : les deux commandes sont affichées.
+
+Tapée à la main, la même fusion est :
 
 ```shell
 $ git switch main
@@ -610,9 +636,13 @@ $ git merge --ff-only taskquoin/run-20261122T132108-d17040
 $ npm test
 ```
 
+Vous pouvez aussi ouvrir une pull request depuis `taskquoin/<run>`.
+
 > [!WARNING]
-> Taskquoin n'exécute pas les hooks de commit de votre dépôt, car ils pourraient contenir du code que l'agent a modifié.
-> Lancez vous-même vos hooks, linters et CI au moment de la fusion.
+> Taskquoin lance git sans les hooks de votre dépôt, car ils pourraient contenir du code que l'agent a modifié. C'est
+> vrai de son commit comme de la fusion qu'il propose. Si vous comptez sur vos hooks (`post-merge`, `post-checkout`),
+> choisissez `Non, plus tard` et tapez les deux commandes vous-même. Lancez vos linters et votre CI comme pour toute
+> fusion.
 
 Les branches `taskquoin/<run>` sont à vous : supprimez-les quand vous n'en avez plus besoin
 (`git branch -d taskquoin/<run>`).
@@ -629,7 +659,7 @@ $ taskquoin dashboard
 
 Appuyez sur `d` pour lire le diff : `/` cherche, `n` et `N` passent d'une occurrence à l'autre, et un fichier compte comme lu quand vous êtes allé jusqu'à sa fin.
 
-Appuyez sur `p` pour ouvrir le centre d'approbation. Aucune touche n'approuve seule : vous tapez votre nom, puis vous retapez les 12 caractères du hash. Quittez avec `q` ; un run approuvé continue. [Guide du Dashboard (en anglais)](../guides/dashboard.md).
+Appuyez sur `p` pour ouvrir le centre d'approbation. Lisez d’abord le plan ou le diff dans la visionneuse du Dashboard, puis choisissez **Approuver le plan** ou tapez le mot affiché pour le commit. Quittez avec `q` ; un run approuvé continue. [Guide du Dashboard (en anglais)](../guides/dashboard.md).
 
 Appuyez sur `s` pour voir l'équipe au travail : Archi (le plan), Bino (le code, avec le fichier en cours et ses `+/−`) et Pipo (la critique), l'étape réelle du run et le journal. La console (`taskquoin`) affiche la même équipe sous un run pendant qu'il travaille.
 

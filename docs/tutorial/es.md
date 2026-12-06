@@ -420,8 +420,7 @@ aprobación (un reintento, otro proceso, una herramienta comprometida), el hash 
 Es también lo que registra el commit, de modo que cualquiera puede auditar después qué aprobó una persona.
 
 > [!NOTE]
-> `--expect` no es una contraseña. Es una prueba de que miraste el artefacto sobre el que el sistema está a punto de
-> actuar: lo copias de `status` después de leer. En la [consola](../getting-started/console.md), lo vuelves a escribir para confirmar.
+> En un terminal, `taskquoin approve` abre el documento pendiente. Lea todo el plan y elija aprobarlo. Para aprobar el commit, lea todos los archivos del diff y teclee la palabra mostrada.
 
 Aprueba:
 
@@ -619,7 +618,7 @@ $ taskquoin dashboard
 
 Pulse `d` para leer el diff: `/` busca, `n` y `N` saltan entre coincidencias, y un archivo cuenta como leído cuando ha llegado a su final.
 
-Pulse `p` para abrir el centro de aprobación. Ninguna tecla aprueba por sí sola: escribe su nombre y luego vuelve a teclear los 12 caracteres del hash. Salga con `q`; una ejecución aprobada continúa. [Guía del Dashboard (en inglés)](../guides/dashboard.md).
+[Guía del Dashboard (en inglés)](../guides/dashboard.md).
 
 Pulse `s` para ver al equipo trabajando: Archi (el plan), Bino (el código, con el archivo en curso y sus `+/−`) y Pipo (la crítica), el paso real del run y el registro. La consola (`taskquoin`) muestra el mismo equipo bajo un run mientras trabaja.
 

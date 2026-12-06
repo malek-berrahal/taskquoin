@@ -130,7 +130,7 @@ taskquoin status <run>                   # shows the exact approve command and h
 taskquoin show <run> plan                # read the plan
 taskquoin approve <run> plan --expect <hash> --as you
 taskquoin show <run> diff-1              # read the exact diff (and verify-1, red-1, review-1)
-taskquoin approve <run> commit --expect <hash> --as you   # commit on taskquoin/<run>; merge it yourself
+taskquoin approve <run> commit --expect <hash> --as you   # commit on taskquoin/<run>, then the 2 git commands to merge it
 ```
 
 ![Approving the plan, then the commit](docs/assets/screens/en/approve.svg)
@@ -153,6 +153,8 @@ timeline of the run in your local time, `/` commands with Tab completion, and `/
 command. While a run moves, the squad works under your eyes — Archi plans, Bino codes (the file he is changing and
 its +/− appear live), Pipo criticises — and the clean room shows your tests' result. See
 [The console](docs/getting-started/console.md).
+
+![The console during a run: the squad's office](docs/assets/screens/en/squad.svg)
 
 ![Archi, Bino and Pipo, the squad's mascots](docs/assets/mascots.png)
 
@@ -216,6 +218,8 @@ node scripts/docs-screens/build.mjs <work-dir>   # rebuilds every documentation 
 
 Nothing is written outside the repository; Taskquoin never modifies `~/.claude` or `~/.codex`. The executable
 specification of every command and of the whole chain is in `features/` (`npm run features`).
+Branches, pull requests and releases (one feature per pull request into the month's `release/YYYY.MM`):
+[RELEASING.md](RELEASING.md).
 
 ## License
 

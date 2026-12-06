@@ -19,7 +19,7 @@ Fonctionnalité: Skills — instructions approuvées, identiques pour Claude et 
     Et l'artefact "review-1" contient "SKILLS-RECEIVED: code-review"
 
   Scénario: doctor montre les skills épinglés de chaque agent
-    Quand le propriétaire exécute "doctor"
+    Quand le propriétaire exécute "doctor --details"
     Alors la sortie contient "Skills: ✔ planning-contract (first-party"
     Et la sortie contient "Skills: ✔ tdd (first-party"
     Et la sortie contient "Skills: ✔ code-review (first-party"
@@ -54,10 +54,10 @@ Fonctionnalité: Skills — instructions approuvées, identiques pour Claude et 
     Et le propriétaire exécute "skills import {skill} --source example/style@0123456789abcdef0123456789abcdef01234567"
     Et le propriétaire exécute "skills approve style --as alice"
     Et l'agent "implementer" utilise aussi le skill "style"
-    Quand le propriétaire exécute "doctor"
+    Quand le propriétaire exécute "doctor --details"
     Alors la sortie contient "✔ style (approved"
     Soit la copie approuvée du skill "style" est modifiée
-    Quand le propriétaire exécute "doctor"
+    Quand le propriétaire exécute "doctor --details"
     Alors la sortie contient "tree hash mismatch"
     Quand le propriétaire lance la demande "Ajouter une fonction sum"
     Alors la commande échoue avec un message contenant "skill(s) not usable"

@@ -182,3 +182,77 @@ test('final review: binary detection does not trust .gitattributes — NUL bytes
   assert.match(d, /\[changement binaire : data\.dat\]/); assert.doesNotMatch(d, /CANARY-BIN-1/);
   assert.deepEqual(await git.changedTexts(base, tree, () => false, 1_000_000), []);
 });
+
+// ── novice UX wave 3b: the start branch by name, and the local fast-forward merge offered at the end of a run ──────
+/** A run branch with one commit made the way Taskquoin commits (commit-tree on the base). */
+async function finishedRun(name: string) {
+  const r = repo();
+  const start = r.g('rev-parse', '--abbrev-ref', 'HEAD').trim();
+  const base = await r.git.startRunBranch(name);
+  writeFileSync(join(r.ws, 'sum.js'), 'module.exports = (a, b) => a + b;\n');
+  const sha = await r.git.commitTree(await r.git.candidateTree(base), base, name, 'taskquoin: sum');
+  return { ...r, start, base, sha };
+}
+
+test('start branch: the name HEAD is on, undefined when HEAD is detached', async () => {
+  const { g, git } = repo();
+  g('switch', '-q', '-c', 'feature/login');
+  assert.equal(await git.branchName(), 'feature/login');
+  g('switch', '-q', '--detach');
+  assert.equal(await git.branchName(), undefined);
+});
+
+test('merge --ff-only: switches to the start branch and fast-forwards it to the run commit; no hook runs, nothing else moves', async () => {
+  const { ws, g, git, start, sha } = await finishedRun('taskquoin/run-20');
+  for (const h of ['post-checkout', 'post-merge', 'pre-merge-commit', 'post-commit']) trap(ws, h);
+  assert.equal(await git.fastForwardRefusal(start, 'taskquoin/run-20'), undefined);
+  assert.deepEqual(await git.mergeFastForward(start, 'taskquoin/run-20'), { merged: true, head: sha });
+  assert.equal(g('rev-parse', '--abbrev-ref', 'HEAD').trim(), start, 'on the start branch');
+  assert.equal(g('rev-parse', start).trim(), sha, 'the start branch is the run commit');
+  assert.equal(g('rev-parse', 'taskquoin/run-20').trim(), sha, 'the run branch is kept');
+  assert.equal(readFileSync(join(ws, 'sum.js'), 'utf8'), 'module.exports = (a, b) => a + b;\n');
+  assert.equal(g('status', '--porcelain', '--untracked-files=no').trim(), '');
+  for (const h of ['post-checkout', 'post-merge', 'pre-merge-commit', 'post-commit']) assert.equal(existsSync(join(ws, `HOOK-${h}`)), false, `${h} must not run`);
+  assert.equal(g('remote').trim(), '', 'no remote was added');
+});
+
+test('merge refused, nothing done: the start branch moved (not a fast-forward)', async () => {
+  const { ws, g, git, start, sha } = await finishedRun('taskquoin/run-21');
+  g('switch', '-q', start); writeFileSync(join(ws, 'other.txt'), 'mine\n'); g('add', '.'); g('commit', '-q', '-m', 'mine');
+  const mine = g('rev-parse', start).trim();
+  g('switch', '-q', 'taskquoin/run-21');
+  assert.equal(await git.fastForwardRefusal(start, 'taskquoin/run-21'), 'not-fast-forward');
+  assert.deepEqual(await git.mergeFastForward(start, 'taskquoin/run-21'), { merged: false, why: 'not-fast-forward' });
+  assert.equal(g('rev-parse', '--abbrev-ref', 'HEAD').trim(), 'taskquoin/run-21', 'still on the run branch');
+  assert.equal(g('rev-parse', start).trim(), mine); assert.equal(g('rev-parse', 'taskquoin/run-21').trim(), sha);
+});
+
+test('merge refused, nothing done: the working tree is not clean (a change, or a new file)', async () => {
+  const { ws, g, git, start, base } = await finishedRun('taskquoin/run-22');
+  writeFileSync(join(ws, 'a.txt'), 'edited\n');
+  assert.deepEqual(await git.mergeFastForward(start, 'taskquoin/run-22'), { merged: false, why: 'dirty' });
+  g('checkout', '-q', '--', 'a.txt'); writeFileSync(join(ws, 'draft.txt'), 'x');
+  assert.equal(await git.fastForwardRefusal(start, 'taskquoin/run-22'), 'dirty');
+  assert.equal(g('rev-parse', '--abbrev-ref', 'HEAD').trim(), 'taskquoin/run-22');
+  assert.equal(g('rev-parse', start).trim(), base, 'the start branch did not move');
+});
+
+test('merge refused, nothing done: the start branch is unknown (not recorded, deleted, an option, a commit id or a tag)', async () => {
+  const { g, git, start, base } = await finishedRun('taskquoin/run-23');
+  g('tag', 'v1', base);
+  for (const name of [undefined, '', 'gone', '--force', '-', base, 'v1', 'HEAD', `${start}~0`]) {
+    assert.deepEqual(await git.mergeFastForward(name, 'taskquoin/run-23'), { merged: false, why: 'unknown-branch' }, String(name));
+  }
+  assert.equal(g('rev-parse', '--abbrev-ref', 'HEAD').trim(), 'taskquoin/run-23');
+  assert.equal(g('rev-parse', start).trim(), base);
+  await assert.rejects(git.mergeFastForward(start, 'main'), /invalid branch/, 'only a run branch is ever merged');
+});
+
+test('merge: a run that is already in the start branch is said so, and nothing is done', async () => {
+  const { g, git, start, sha } = await finishedRun('taskquoin/run-24');
+  await git.mergeFastForward(start, 'taskquoin/run-24');
+  g('switch', '-q', 'taskquoin/run-24');
+  assert.equal(await git.fastForwardRefusal(start, 'taskquoin/run-24'), 'already-merged');
+  assert.deepEqual(await git.mergeFastForward(start, 'taskquoin/run-24'), { merged: false, why: 'already-merged' });
+  assert.equal(g('rev-parse', '--abbrev-ref', 'HEAD').trim(), 'taskquoin/run-24'); assert.equal(g('rev-parse', start).trim(), sha);
+});

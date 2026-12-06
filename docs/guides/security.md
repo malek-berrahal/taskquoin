@@ -378,6 +378,28 @@ Text given *to* a model is framed the same way: the request, plan, diff, logs, r
 in tags that a forged closing tag cannot escape, and recalled memory is marked `trust="untrusted"`: reference data that
 cannot grant permissions or change instructions.
 
+### The agents' activity journal
+
+While an agent works, its runtime streams what it does; Taskquoin turns that into **gestures** (a tool and its target:
+a workspace-relative path, a command preview, a search pattern, a URL) and **whole messages**, neutralised at the source, in the runtime adapter.
+The console and `taskquoin run` print them; they are also written to `runs/<run-id>/activity.jsonl` in the control
+store, so the Dashboard can show them:
+
+- **Where**: the control store under `$XDG_STATE_HOME/taskquoin` (never in the repository), file mode `0600`, masked
+  from the agents like the rest of the store.
+- **What is stored**: for a gesture, the tool's family and name, its target and whether the runtime said it failed. File targets are workspace-relative. Command previews are limited to
+  80 characters and redact token-like strings; for a message, the agent's own text (at most 16 000 characters). Every string was neutralised
+  before it was written.
+- **Never stored**: a tool's result (a file's content, a command's output), the instructions and ticket Taskquoin gave
+  the agent, Codex's `aggregated_output` field (unreliable, never evidence), the agent's reasoning blocks.
+- **Size cap**: 2 MiB per run. Past it, nothing more is recorded and one line says the journal is full; the run itself
+  goes on, and its artifacts and `events.jsonl` are not affected. A write that fails never stops a run.
+- It is **not evidence**: approvals bind the final artifact and its hash, re-read from the control store. A message in
+  the journal is a draft.
+
+Keep this journal private. It contains paths the agents read and their draft messages. It is removed with the run's
+directory or by `taskquoin uninstall --purge-state`. See [ADR-0021](../adr/0021-agent-activity-journal.md).
+
 ## 13. Known limits
 
 These are documented, accepted and, where possible, shown to you at decision time:

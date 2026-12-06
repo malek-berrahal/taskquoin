@@ -21,9 +21,9 @@ export const isReady = (g: GateVerdict): boolean => g.ok && g.runtimeFound && !(
 
 /**
  * What a member's note is about: its runtime is not installed, its gate refused it, a skill does not load, it runs
- * with accepted risks, or (Taskquoin's own tester) the sandbox is unavailable.
+ * with accepted risks, or (Taskquoin's own tester) the sandbox is unavailable, or the last `doctor --tests` failed.
  */
-export type SquadNoteKind = 'absent' | 'failure' | 'skill' | 'risks' | 'tester';
+export type SquadNoteKind = 'absent' | 'failure' | 'skill' | 'risks' | 'tester' | 'tests' | 'tests-untried';
 
 /** `S` is the type of the free text: `string` as projected (raw), `Neutral` once the CLI has neutralised it. */
 export interface SquadMember<S extends string = string> {
@@ -42,6 +42,7 @@ export interface SquadLabels {
   absent(runtime: string): string;
   testerRole: string;
   testerUnavailable: string;
+  testsFailed?: string;
 }
 
 const upperFirst = (id: string): string => (id ? id[0].toUpperCase() + id.slice(1) : id);
@@ -50,7 +51,8 @@ const DEFAULT_LABELS: SquadLabels = { role: upperFirst, absent: (rt) => `${rt} n
 export function projectSquad(
   agents: Record<string, { runtime: string; provider?: string; model?: string }>,
   verdict: (id: string) => GateVerdict,
-  testerReady: boolean,
+  /** The sandbox works (true), or not (false), or it works and the last `doctor --tests` of this configuration failed. */
+  testerReady: boolean | 'tests-failed' | 'tests-untried',
   labels: SquadLabels = DEFAULT_LABELS,
 ): SquadMember<string>[] {
   const squad: SquadMember[] = Object.entries(agents).map(([id, a]) => {
@@ -65,7 +67,9 @@ export function projectSquad(
     const who = `${id} · ${a.runtime === 'api' ? `api:${a.provider ?? ''}` : a.runtime === 'opencode' ? `opencode:${(a.model ?? '').split('/')[0]}` : a.runtime}`;
     return { role: labels.role(id), who, state, agent: id, runtime: a.runtime, ...(note ? { note, noteKind: kind, detail } : {}) };
   });
-  squad.push(testerReady ? { role: labels.testerRole, who: 'verify · bubblewrap', state: 'ready', runtime: 'bubblewrap' }
+  squad.push(testerReady === 'tests-untried' ? { role: labels.testerRole, who: 'verify · bubblewrap', state: 'ready', runtime: 'bubblewrap', note: 'tests not tried: taskquoin doctor --tests', noteKind: 'tests-untried' }
+    : testerReady === true ? { role: labels.testerRole, who: 'verify · bubblewrap', state: 'ready', runtime: 'bubblewrap' }
+    : testerReady ? { role: labels.testerRole, who: 'verify · bubblewrap', state: 'blocked', runtime: 'bubblewrap', note: labels.testsFailed ?? 'tests failed in the clean room', noteKind: 'tests' }
     : { role: labels.testerRole, who: 'verify · bubblewrap', state: 'blocked', runtime: 'bubblewrap', note: labels.testerUnavailable, noteKind: 'tester' });
   return squad;
 }

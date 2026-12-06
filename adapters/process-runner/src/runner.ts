@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 
 export interface ProcessRequest {
   /** Absolute path of the binary — never resolved through PATH (a repository could shadow it). */
@@ -14,6 +15,12 @@ export interface ProcessRequest {
   stdin?: string;
   /** Delay between SIGTERM and SIGKILL. */
   killGraceMs?: number;
+  /**
+   * Told of each complete stdout line as it arrives (without its line end), and of a last unterminated line when the
+   * process ends. Only what fits the byte budget is delivered. The returned `stdout` is still the whole output: this
+   * is a live view for progress, never the source of the result. What the callback throws is dropped.
+   */
+  onStdoutLine?: (line: string) => void;
 }
 export type ProcessStatus = 'completed' | 'failed' | 'timeout' | 'cancelled';
 export interface ProcessResult {
@@ -79,7 +86,31 @@ export async function runProcess(req: ProcessRequest, signal?: AbortSignal): Pro
       if (part.length < chunk.length) truncated = true;
       sink.push(part); used += part.length;
     };
-    child.stdout.on('data', take(out));
+    // Drop oversized records as a unit so the live parser never sees partial JSON.
+    const decoder = req.onStdoutLine ? new StringDecoder('utf8') : undefined;
+    const maxLineBytes = 4096;
+    let pendingLine = '';
+    let oversized = false;
+    const tell = (line: string) => {
+      try { req.onStdoutLine!(line); } catch { /* a live view never breaks the run */ }
+    };
+    const takeOut = take(out);
+    child.stdout.on('data', (chunk: Buffer) => {
+      const before = out.length; takeOut(chunk);
+      if (!decoder || out.length === before) return;
+      const parts = decoder.write(out[out.length - 1]!).split('\n');
+      for (let i = 0; i < parts.length; i++) {
+        const complete = i < parts.length - 1;
+        if (!oversized) {
+          const line = pendingLine + parts[i]!;
+          const text = line.replace(/\r$/, '');
+          oversized = Buffer.byteLength(text) > maxLineBytes;
+          if (!oversized && complete) tell(text);
+          pendingLine = !oversized && !complete ? line : '';
+        }
+        if (complete) oversized = false;
+      }
+    });
     child.stderr.on('data', take(err));
 
     const killGroup = (sig: NodeJS.Signals) => {
@@ -100,6 +131,10 @@ export async function runProcess(req: ProcessRequest, signal?: AbortSignal): Pro
       clearTimeout(timer); if (graceTimer) clearTimeout(graceTimer);
       signal?.removeEventListener('abort', onAbort);
       killGroup('SIGKILL'); // reap anything left in the group, whether or not we initiated termination
+      if (decoder && !truncated && pendingLine !== '') {
+        const last = (pendingLine + decoder.end()).replace(/\r$/, '');
+        if (Buffer.byteLength(last) <= maxLineBytes) tell(last);
+      }
       const status: ProcessStatus = reason ?? (exitCode === 0 ? 'completed' : 'failed');
       resolve({
         status, exitCode, signal: sig,

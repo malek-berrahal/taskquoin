@@ -31,6 +31,9 @@ Every `taskquoin` command with its synopsis, options, what it prints and its exi
 - **Names and hashes**: `--as` takes your name (it is recorded as the approver); a hash is given by its first 12 or more
   hexadecimal characters.
 
+Use `taskquoin view [<run>] --agent <n|name>` in a separate terminal to follow an agent's activity. The view is
+read-only and `q` returns to your terminal. See [the agent view](../guides/dashboard.md#the-view-of-one-agent).
+
 ## Setup commands
 
 ### `init`
@@ -99,6 +102,40 @@ Prints the state of the machine and certifies every agent of the configuration:
 |---|---|
 | `0` | every agent can run |
 | `1` | at least one agent is refused, its runtime is not installed, or one of its skills is unusable |
+
+#### `doctor --tests`
+
+```console
+$ taskquoin doctor --tests
+Trying your tests in the isolated copy (no network, no personal files, no agent):
+  $ vendor/bin/phpunit
+  ✖ failed (exit 2) in 14 s — 212 tests, 38 errors
+  First lines of the error:
+    SQLSTATE[HY000] [2002] Connection refused
+The isolated copy has no network and no local database: tests that connect to one always fail there.
+Choose a command that works without network, in taskquoin.yaml. It is now:
+  verify:
+    command: vendor/bin/phpunit
+Suggestion for verify.command, from the test suites in phpunit.xml.dist (not tried):
+  vendor/bin/phpunit --testsuite unit
+Guide: docs/guides/verify-and-red-proof.md
+```
+
+Runs `verify.command` once in the **same clean room as Verify** (bubblewrap, no network, HOME hidden, `.git` and the
+inherited dependency directories read-only, secret files masked), on the working tree as it is now (tracked files and
+new files that git does not ignore). No agent is called. It prints the real exit code, the duration, the counts when
+the runner's own summary gives them (PHPUnit, node:test, Jest, Vitest, pytest, Maven; none otherwise) and, on a
+failure, the first error lines, neutralised. For a PHP project it reads the suite names of `phpunit.xml` or
+`phpunit.xml.dist` and suggests `vendor/bin/phpunit --testsuite <name>`: a suggestion, never tried.
+
+The result is kept in the control store (outside the repository): while the last try of the current `taskquoin.yaml`
+failed, `doctor` and the console show the Tester `blocked`. `taskquoin init` offers to try the tests in a terminal
+(`No, later` is selected first).
+
+| Exit | When |
+|---|---|
+| `0` | the tests passed in the clean room |
+| `1` | they failed, could not run, no test command is set, the sandbox is missing, or the repository has no commit |
 
 ### `upgrade`
 
@@ -293,7 +330,7 @@ diff and artifact viewer. It opens on `<run>`, or on the newest run that is runn
 approval center are in the [Dashboard guide](../guides/dashboard.md); from the console it is `/dashboard`.
 
 - It never writes the control store and takes no lock. The only process it can start is `taskquoin approve`, from its
-  approval center, after you retype the hash.
+  approval center, after reading the pending plan or diff.
 - It needs an interactive terminal (stdin and stdout), not `TERM=dumb`, not `TASKQUOIN_PLAIN=1`. Otherwise it prints
   `taskquoin dashboard needs an interactive terminal … Use: taskquoin status` and exits `1`, so a script gets the refusal.
 - Below 40 columns × 12 rows it shows one message instead of the panels.
@@ -326,16 +363,23 @@ shown as `?`.
 | `1` | unknown run, or no such artifact (the message lists the available ones) |
 | `2` | no run given |
 
+### `view`
+
+`taskquoin view [<run>] [plan|diff]` opens the plan or current diff in a full-screen viewer. With no arguments it
+opens the pending artifact, or the newest run’s plan if no gate is waiting. The viewer offers supporting documents
+alongside the plan or diff. In a plain or small terminal it prints the artifact as text.
+
 ### `approve`
 
 ```console
 $ taskquoin approve <run> <plan|commit> --expect <hash> --as <name>
-$ taskquoin approve                  # in a terminal: the waiting run and gate, retype its 12 characters
+$ taskquoin approve                  # in a terminal: open the pending plan or diff
 ```
 
 In a terminal every part can be left out: the run is the newest one waiting for an approval, the gate the one it
-waits for, `--as` your `git config user.name`, and instead of `--expect` the hash is shown and you retype its 12
-characters (an empty line cancels). Without a terminal `--expect` stays required.
+waits for, and `--as` defaults to `git config user.name`. Without `--expect`, the viewer opens first. After every line
+of the plan or every file in the latest diff has appeared on screen, select **Approve the plan** or type the displayed
+commit word. The commit form also accepts a 12–64 character hex prefix. Without a terminal, supply `--expect`.
 
 Approves one gate. `--expect` is the hash you inspected (at least 12 hex characters) as printed by `status`: the sha256
 of the plan for `plan`, the git tree id for `commit`. If it does not match what is pending, nothing is approved. After
@@ -345,8 +389,19 @@ gate; after the commit approval it commits exactly the approved tree on the run'
 ```console
 $ taskquoin approve run-20261122T132603-7b8841 commit --expect 909645eeb0a1 --as "Your Name"
 Run run-20261122T132603-7b8841 — completed at done (attempt 1, branch taskquoin/run-20261122T132603-7b8841)
-Committed 2f78acc5f97ab34e7ac8bebdda97c1fa259273e1 on taskquoin/run-20261122T132603-7b8841 — merge it yourself when ready (nothing was pushed).
+Commit 2f78acc5f97a created on branch taskquoin/run-20261122T132603-7b8841. Nothing was pushed.
+To bring it into main, type:
+  git switch main
+  git merge --ff-only taskquoin/run-20261122T132603-7b8841
 ```
+
+When the run completes (commit approval, or `resume`), the two lines are the exact commands that bring the commit into
+the branch the run started from. In a terminal Taskquoin then offers to run them: `Merge into main?`, with
+`No, later` selected first (no effect; Esc and Ctrl+C give it too) and `Yes, merge here (local, nothing is pushed)`.
+Yes switches to that branch and fast-forwards it, without the repository's git hooks; nothing is pushed. It is not
+offered, and nothing is done, when the folder is not clean, the branch received other commits (not a fast-forward) or
+no longer exists, or the run did not record it (older runs); the reason is printed with the two commands. In a script
+or a pipe nothing is asked.
 
 ![taskquoin approve](../assets/screens/en/approve.svg)
 

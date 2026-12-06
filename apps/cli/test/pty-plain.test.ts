@@ -42,7 +42,8 @@ async function tour(env: Record<string, string>): Promise<string> {
   p.write('/'); await new Promise((r) => setTimeout(r, 400)); p.write(env.TERM === 'dumb' ? '\r' : '\x7f'); await new Promise((r) => setTimeout(r, 200)); // the `/` menu (no menu at all on a dumb terminal: a bare `/` line)
   await s.run('/help'); await s.run('/agents');
   await s.run(`/use ${RUN(1)}`); await s.run('/status'); await s.run('/show'); await s.run('/show diff-1');
-  await s.run('/approve commit', { replies: ['me', ''] });
+  if (env.TERM !== 'dumb') await s.run('/diff', { viewer: true });
+  await s.run('/approve commit', { until: env.TERM === 'dumb' ? /Fingerprint:/ : /Type the word above/, replies: [''] });
   await s.run('/run add a sum function', { until: /\(current run: run-/ }); // a live timeline
   const r = await s.quit();
   assert.ok(/Commit approval/.test(r.out) && /✔|\[ok\]|done/.test(r.out), 'the tour really showed the screens');

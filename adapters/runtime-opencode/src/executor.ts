@@ -8,13 +8,13 @@ import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, statSync } from
 import { dirname, isAbsolute, join } from 'node:path';
 import { normalizeGrants } from '@taskquoin/domain';
 import { HOME_SECRET_GLOBS } from '@taskquoin/rules';
-import { assertTicket, invocationDigest, type BinarySpec, type RunRequest, type RunResult, type RuntimeExecutor } from '@taskquoin/application';
+import { assertTicket, invocationDigest, safeProgress, type BinarySpec, type RunRequest, type RunResult, type RuntimeExecutor } from '@taskquoin/application';
 import { verifyBinaryVersion } from '@taskquoin/process-runner';
 import { defaultMaskDirs, runSandboxedTool, sandboxedToolAvailable, scanWorkspace, type SandboxProfile } from '@taskquoin/local-tool';
 import { opencodeConfig } from './config.ts';
 import { mergeBackCredential, prepareRunDirs } from './credentials.ts';
 import { binaryMounts } from './mounts.ts';
-import { parseOpenCodeStream } from './stream.ts';
+import { openCodeLive, parseOpenCodeStream } from './stream.ts';
 import { CONFIG_ENV, isolationEnv, pluginDir, runArgs, type OpenCodeDirs } from './facts.ts';
 
 export { binaryMounts } from './mounts.ts';
@@ -81,7 +81,8 @@ export class OpenCodeExecutor implements RuntimeExecutor {
       };
       const args = [...(this.binary.prefixArgs ?? []), ...runArgs(model)];
       const p = await runSandboxedTool({ bin: this.binary.bin, args, cwd: req.cwd, env, timeoutMs: req.timeoutMs, maxOutputBytes: req.maxOutputBytes,
-        stdin: `${req.agent.prompt}\n\n${req.task}` }, profile, signal);
+        stdin: `${req.agent.prompt}\n\n${req.task}`,
+        ...(req.onProgress ? { onStdoutLine: openCodeLive(safeProgress(req.onProgress), { cwd: req.cwd }) } : {}) }, profile, signal);
       const s = parseOpenCodeStream(p.stdout.split('\n'));
       const otherModel = s.model && s.model !== model ? s.model : undefined;
       // Every outcome carries a readable message naming the provider (Review Focus 5, final review I4); a stream that

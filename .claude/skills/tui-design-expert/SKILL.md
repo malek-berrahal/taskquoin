@@ -13,14 +13,17 @@ already enforces. Polish is welcome. Polish that lies about a state, or that sho
 
 ## The four rules
 
-1. **Approvals are typed, never pressed.** No key, chord, default answer or Enter approves anything. A key may *open*
-   the approval form — even the key someone asked to approve with (`y`) — never submit it. The human retypes the
-   12-character hash shown on screen (what they typed is what goes to `approve`, as in the console); the binding is
-   re-read after the last keystroke and a change refuses. Input that arrived before the form was on screen is
-   discarded, and so is anything in the same input chunk as the opening key (type-ahead, paste). After the form is
-   shown, pasting the hash is allowed (the console cannot tell either), but an Enter inside a paste never submits. Esc,
-   an empty Enter and Ctrl+C cancel. The approver's identity comes from the existing contract (asked once per session,
-   kept in memory, recorded as `<name> (via <surface>)`), never from `whoami`, `$USER` or git config.
+1. **Approval requires reading and a deliberate gesture** (ADR-0020). Show every line of the plan or every file
+   in the current diff in the viewer before offering approval. A single key alone cannot approve. After reading the
+   plan, move from **Later** to **Approve the plan** and press Enter. To approve a commit, type the displayed word
+   or a 12–64 hex prefix of the tree id and press Enter separately. The plain console uses full `/show` followed
+   by the hash prefix. Re-read the binding after the last keystroke and refuse a change. Discard input queued before
+   the form appears and refuse Enter bundled with other input. Esc and Ctrl+C cancel.
+   The approver’s name comes from `git config user.name`, is shown and editable, and is recorded as
+   `<name> (via <surface>)` where applicable. When git has no name, ask once per session. The name is a label.
+   Free text may start a run after the “Start this run?” choice. No is the default. Choose Yes and press Enter
+   separately to start. An option that opens another form ends with an ellipsis. **Approve the plan** has none.
+
 2. **Nothing is shown as ready, enforced or progressing unless a mechanism said so.** READY only from a gate verdict
    computed now; ENFORCED only for a measured mechanism; a percentage or a partly filled bar only from a real
    `done/total`. Unknown is displayed as unknown (`?`, `—`, "not measured"), never as a plausible default.
@@ -39,10 +42,10 @@ looked careful. It still turned a human decision into a key press.
 
 | Rationalization | Reality |
 |---|---|
-| "lazygit approves with one key" | lazygit confirms a git action the user chose; here the key would approve code an AI wrote. Give speed elsewhere: one key opens the approval, the hash is large, 12 characters are all there is to type. |
-| "The hash is pinned before and after, so `y` is safe" | Pinning proves *what* would be approved, not *that a human chose it*. The retype is the human act. |
-| "Use whoami / git user for the approver" | An identity guessed from the OS is not an attestation. Reuse the contract: name asked once per session, recorded as `<name> (via <surface>)`. |
-| "Confirm with y/N, that's still a confirmation" | A y/N survives type-ahead, paste and muscle memory. A 12-character retype does not. |
+| "lazygit approves with one key" | lazygit confirms a git action the user chose; here the key would approve code an AI wrote. Give speed elsewhere: one key opens the approval, the commit word is short and easy to type. |
+| "The hash is pinned before and after, so `y` is safe" | Pinning identifies the artifact. The human chooses explicitly after reading the plan, or types a word after reading the diff. |
+| "Use whoami for the approver" | An identity guessed from the OS account is not an attestation. The name comes from `git config user.name` (the name the human already signs commits with), is shown before the hash is typed and stays editable; recorded as `<name> (via <surface>)` (owner decision 2026-12-06). |
+| "Confirm with y/N, that's still a confirmation" | Require reading first. Default the plan choice to Later, and require a typed word or hash prefix for the commit. |
 | "A sweeping bar shows activity, not a percentage" | A frame of a sweeping bar is indistinguishable from "25 % done" in a screenshot, a slow terminal or a screen reader. Running = spinner + elapsed time + attempt. |
 | "Show the default model when it is unknown" | Then the screen claims a model nobody recorded. Show `?` and say why in help. |
 | "Strip the escape codes silently, it looks cleaner" | The human must know the agent tried. Mark and count every neutralised character. |

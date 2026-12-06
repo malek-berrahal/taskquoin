@@ -29,6 +29,10 @@ test('every action is pinned by a full commit SHA', () => {
     if (s.uses) assert.match(s.uses, /@[0-9a-f]{40}$/, `${f}: ${s.uses}`);
 });
 
+test('CI runs on every pull request and on pushes to main and to the release branches (RELEASING.md)', () => {
+  assert.deepEqual(load('ci.yml').on, { push: { branches: ['main', 'release/**'] }, pull_request: {} });
+});
+
 test('CI stays read-only', () => {
   const ci = load('ci.yml');
   assert.deepEqual(ci.permissions, { contents: 'read' });
@@ -76,13 +80,14 @@ test('release publish: runs no repository code — downloads the built tarball a
   inOrder(pub, [/npm install -g --ignore-scripts npm@11\.\d+\.\d+/, /npm publish "\$RUNNER_TEMP"\/pkg\/taskquoin-\*\.tgz --provenance --access public/]);
 });
 
-test('release build: the tag is signed by a key main lists and is the commit being built, before anything is built', () => {
+test('release build: the tag is signed by a key main lists, is the commit being built and is on main, before anything is built', () => {
   const job = load('release.yml').jobs.build;
   inOrder(job, [
     /git fetch --force origin "\+refs\/tags\/\$\{GITHUB_REF_NAME\}:refs\/tags\/\$\{GITHUB_REF_NAME\}"/,
     /git show origin\/main:\.github\/allowed_signers/,
     /gpg\.format=ssh .*allowedSignersFile.* verify-tag "\$GITHUB_REF_NAME"/,
     /git rev-parse "refs\/tags\/\$\{GITHUB_REF_NAME\}\^\{commit\}"\)" = "\$\(git rev-parse HEAD\)"/,
+    /git merge-base --is-ancestor HEAD origin\/main/,
     /GITHUB_REF_NAME.*= "v\$\(node -p/,
     /npm ci --ignore-scripts/, /npm run typecheck/, /npm run test:ci/, /npm audit --audit-level=low/,
     /npm run package/, /npm pack \.\/dist\/package/,

@@ -1,5 +1,5 @@
 name: CI
-on: { push: { branches: [main] }, pull_request: {} }
+on: { push: { branches: [main, 'release/**'] }, pull_request: {} }   # branches and releases: RELEASING.md
 permissions: { contents: read }
 jobs:
   test:
@@ -43,6 +43,6 @@ jobs:
           taskquoin version
           cd "$(mktemp -d)" && git init -q
           taskquoin init
-          taskquoin doctor > doctor.txt || true   # agents without a runtime are refused here: only the install is checked
+          taskquoin doctor --details > doctor.txt || true   # agents without a runtime are refused here: only the install is checked
           cat doctor.txt
           grep -F 'PreToolUse hook entry: ✔' doctor.txt

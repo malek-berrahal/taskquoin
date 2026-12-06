@@ -7,28 +7,10 @@
  */
 import { displayWidth } from '../i18n/width.ts';
 
-/**
- * Text that went through `neutralize()` (or a helper below): the only type a renderer accepts for content from outside.
- * It is a subtype of `string`, so it prints and concatenates like one; a raw `string` is not assignable to it.
- */
-export type Neutral = string & { readonly __neutral: unique symbol };
+import { neutralize, NEUTRAL_CLOSE as CLOSE, NEUTRAL_OPEN as OPEN, type Neutral } from '@taskquoin/application';
 
-const NAMES: Record<number, string> = { 0x07: 'BEL', 0x08: 'BS', 0x0a: 'LF', 0x09: 'TAB', 0x0d: 'CR', 0x1b: 'ESC', 0x7f: 'DEL', 0x9b: 'CSI', 0x9d: 'OSC', 0x90: 'DCS' };
-const STRICT = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff9-\ufffb]|[\u{1bca0}-\u{1bca3}\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu;
-const LOG = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0d\ufeff\uffa0\ufff9-\ufffb]|[\u{1bca0}-\u{1bca3}\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu;
-const OPEN = String.fromCharCode(0x2039), CLOSE = String.fromCharCode(0x203a);
-
-export function neutralize(text: string, o: { profile?: 'strict' | 'log'; singleLine?: boolean } = {}): { text: Neutral; marked: number } {
-  let marked = 0;
-  const mark = (ch: string): string => {
-    marked++;
-    const cp = ch.codePointAt(0)!;
-    return `${OPEN}${NAMES[cp] ?? 'U+' + cp.toString(16).toUpperCase().padStart(4, '0')}${CLOSE}`;
-  };
-  let s = text.replace(/\r\n/g, '\n').replace(o.profile === 'log' ? LOG : STRICT, mark);
-  if (o.singleLine) s = s.replace(/[\n\t]/g, mark);
-  return { text: s as Neutral, marked };
-}
+/** The neutraliser itself lives in the application layer: adapters neutralise live agent events at the source. */
+export { neutralize, type Neutral };
 
 /** One-line contexts (a name, a reason, a table cell): newlines and tabs are marked too. */
 export const n = (text: string): Neutral => neutralize(text, { singleLine: true }).text;

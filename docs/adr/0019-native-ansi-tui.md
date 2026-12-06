@@ -38,6 +38,8 @@ and every screen shows text that an agent, a process or a file name controls.
 - Zero added dependencies, full control of neutralisation, deterministic tests, a minimal security surface.
 - We write and maintain about 600 lines of primitives (screen, keyboard, components) ourselves, including width,
   truncation and resize handling that a library would provide.
+- **Superseded in part by [ADR-0020](0020-approve-by-reading.md).** Terminal approval now requires the viewer followed by a
+  choice for the plan or a word for the commit. The plain console retains hash confirmation.
 - Complex forms are out of scope; the approval stays a typed hash, never a key press.
 - Known limit: ambiguous-width glyphs are measured as one cell.
 

@@ -12,6 +12,8 @@ import type { World } from './support/world.ts';
 const ok = (w: World, what: string) => assert.equal(w.last?.status, 0, `${what} failed:\n${w.last?.stdout}\n${w.last?.stderr}`);
 const status = (w: World) => { assert.ok(w.runId, 'no run started'); return w.tq(['status', w.runId!]).stdout; };
 const check = (w: World, agent: string) => JSON.parse(w.tq(['check', agent, '--json']).stdout) as { ok: boolean; failures: { capability: string }[]; acceptedRisks: { capability: string }[] };
+/** What a script reads to approve: the waiting gate and the 12 characters of its hash, from `status --json` (the text report is for people). */
+const pendingOf = (w: World): { gate: string; hash: string } => { const p = JSON.parse(w.tq(['status', w.runId!, '--json']).stdout).pendingApproval as { gate: string; expectedHash: string } | null; assert.ok(p, 'nothing to approve'); return { gate: p.gate, hash: p.expectedHash.slice(0, 12) }; };
 const s = (re: string) => new RegExp(`^${re}$`);
 
 export const steps: StepDef<World>[] = [
@@ -59,9 +61,8 @@ export const steps: StepDef<World>[] = [
   { re: s(`le propriétaire lance la demande "(.+)"`), fn: (w, request) => { w.tq(['run', request]); } },
   // The owner approves what `status` shows: the gate and the exact hash (Codex R4 N4).
   { re: s(`le propriétaire approuve en tant que "(.+)"`), fn: (w, who) => {
-    assert.ok(w.runId); const st = w.tq(['status', w.runId!]).stdout;
-    const m = /taskquoin approve (\S+) (plan|commit) --expect ([0-9a-f]{12})/.exec(st); assert.ok(m, `nothing to approve:\n${st}`);
-    w.lastApproval = [m[1], m[2], m[3]]; w.tq(['approve', m[1], m[2], '--expect', m[3], '--as', who]);
+    assert.ok(w.runId); const p = pendingOf(w);
+    w.lastApproval = [w.runId!, p.gate, p.hash]; w.tq(['approve', w.runId!, p.gate, '--expect', p.hash, '--as', who]);
   } },
   { re: s(`le propriétaire rejoue la même commande d'approbation`), fn: (w) => { const [r, g, h] = w.lastApproval!; w.tq(['approve', r, g, '--expect', h, '--as', 'alice']); } },
   { re: s(`le propriétaire approuve le plan avec un hash qu'il n'a pas lu`), fn: (w) => { w.tq(['approve', w.runId!, 'plan', '--expect', '000000000000', '--as', 'alice']); } },
@@ -128,8 +129,8 @@ export const steps: StepDef<World>[] = [
   { re: s(`l'historique du run ne contient pas "(.+)"`), fn: (w, text) => { const o = status(w); assert.ok(!o.includes(text), o); } },
   { re: s(`la langue est "(.+)"`), fn: (w, code) => { w.env.TASKQUOIN_LANG = code; } },
   { re: s(`le propriétaire tape dans la console : (.+)`), fn: (w, script) => {
-    // `<run>` = the current run id; `<hash>` = the 12 chars a human reads in `taskquoin status <run>` (--expect …)
-    const hash = () => { const st = w.tq(['status', w.runId!]); const m = /--expect ([0-9a-f]{12})/.exec(st.stdout); assert.ok(m, `no pending hash:\n${st.stdout}`); return m[1]; };
+    // `<run>` = the current run id; `<hash>` = the 12 characters a human reads on the last line of `taskquoin status <run>`
+    const hash = () => { const st = w.tq(['status', w.runId!]); const m = /^([0-9a-f]{12})$/m.exec(st.stdout); assert.ok(m, `no pending hash:\n${st.stdout}`); return m[1]; };
     const lines = script.split(' ; ').map(l => l.replace('<run>', () => w.runId ?? '<run>')).map(l => (l === '<hash>' ? hash() : l));
     const runBefore = w.runId; const r = w.tq(['console'], lines.join('\n') + '\n');
     if (!/Run (run-[\w-]+) —/.test(r.stdout) && runBefore) w.runId = runBefore;
@@ -167,8 +168,7 @@ export const steps: StepDef<World>[] = [
   { re: s(`le propriétaire reprend le run`), fn: (w) => { w.tq(['resume', w.runId!]); } },
   { re: s(`le propriétaire consulte le run`), fn: (w) => { w.tq(['status', w.runId!]); } },
   { re: s(`le propriétaire approuve le plan sans vérifier le résultat`), fn: (w) => {
-    const st = w.tq(['status', w.runId!]); const m = /--expect ([0-9a-f]{12})/.exec(st.stdout); assert.ok(m, st.stdout);
-    w.tq(['approve', w.runId!, 'plan', '--expect', m[1], '--as', 'alice']);
+    w.tq(['approve', w.runId!, 'plan', '--expect', pendingOf(w).hash, '--as', 'alice']);
   } },
   { re: s(`le juge "(.+)" est le seul critique et le seul relecteur, sans agent challenger`), fn: (w, id) => {
     const p = join(w.repo, 'taskquoin.yaml'); const raw = YAML.parse(readFileSync(p, 'utf8'));
@@ -224,6 +224,16 @@ export const steps: StepDef<World>[] = [
   { re: s(`aucun agent n'a été appelé`), fn: (w) => assert.deepEqual(w.calls(), [], 'a runtime was called before the refusal') },
   { re: s(`aucune branche de run n'existe`), fn: (w) => assert.equal(w.git('branch', '--list', 'taskquoin/*').trim(), '') },
   { re: s(`le dernier commit contient le fichier "(.+)"`), fn: (w, f) => assert.ok(w.git('show', '--name-only', '--format=', 'HEAD').split('\n').includes(f)) },
+  // The end of a run (wave 3b, ADR-0020): in a script, the two exact git commands, and nothing merged.
+  { re: s(`la sortie donne les deux commandes git qui ramènent le commit dans la branche de départ`), fn: (w) => {
+    const lines = (w.last?.stdout ?? '').split('\n');
+    for (const l of [`To bring it into ${w.initialBranch}, type:`, `  git switch ${w.initialBranch}`, `  git merge --ff-only taskquoin/${w.runId}`]) assert.ok(lines.includes(l), `${l}\n${w.last?.stdout}`);
+    assert.doesNotMatch(w.last?.stdout ?? '', /merge it yourself|Merge into/, 'a script is never asked');
+  } },
+  { re: s(`la branche de départ n'a pas bougé`), fn: (w) => {
+    assert.equal(Number(w.git('rev-list', '--count', w.initialBranch!).trim()), w.commitsAtStart, 'the start branch moved');
+    assert.equal(w.git('rev-parse', '--abbrev-ref', 'HEAD').trim(), `taskquoin/${w.runId}`, 'still on the run branch');
+  } },
   { re: s(`la commande échoue avec un message contenant "(.+)"`), fn: (w, text) => {
     assert.notEqual(w.last?.status, 0); assert.ok(`${w.last?.stdout}${w.last?.stderr}`.includes(text), `${w.last?.stdout}\n${w.last?.stderr}`);
   } },

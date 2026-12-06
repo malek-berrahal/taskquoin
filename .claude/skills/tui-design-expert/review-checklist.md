@@ -13,8 +13,9 @@ Run it on every change to a console, dashboard, banner, status line or prompt. E
 - [ ] A retried step shows its attempts nested under it; nothing implies a straight line through a loop.
 
 ## Human gates
-- [ ] **No key, default answer or Enter approves, rejects, resumes or starts a run.**
-- [ ] **Approving needs the hash retyped; the binding is re-read after the last keystroke; a change refuses and says why.**
+- [ ] **No single key, default answer or Enter approves, rejects, resumes or starts a run** (a run may start from the "Start this run?" choice, whose default is No: owner decision 2026-12-06).
+- [ ] **A choice question's first-highlighted option and its Esc option change nothing; no option approves or accepts a risk.**
+- [ ] **Approval requires every line of the pending plan or diff on screen, then the plan choice or the commit word (or 12–64 hex digits).** The plain console uses full `/show` and hash confirmation. Re-read the binding after the last keystroke and refuse changes.
 - [ ] **Keys typed before the prompt are discarded (and the human is told); an Enter inside a paste never submits.**
 - [ ] Ctrl+C in raw mode cancels the form, or leaves the screen with the terminal restored; it never touches a run.
 - [ ] The approver identity follows the existing contract, recorded with the surface (`via taskquoin console|dashboard`).

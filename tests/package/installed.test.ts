@@ -78,7 +78,7 @@ test('init and doctor: the installed hook entry is found and the first-party ski
   const init = tq(ws, 'init');
   assert.equal(init.status, 0, init.stderr);
   assert.ok(existsSync(join(ws, 'taskquoin.yaml')));
-  const doc = tq(ws, 'doctor');
+  const doc = tq(ws, 'doctor', '--details');
   assert.ok(doc.stdout.includes(`PreToolUse hook entry: ✔ (${join(inst, 'adapters/hooks-claude/src/main.js')})`), doc.stdout);
   assert.match(doc.stdout, /✔ planning-contract \(first-party,/);
 });

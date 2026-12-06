@@ -14,7 +14,8 @@ import { n } from '../neutral.ts';
 import { bold, brandMark, brandDots, ellipsis, glyph, mark, paint, selected as selectedBg, stateToken } from '../tokens.ts';
 import { clip, clock, cut, localWhen, pad, wrap } from '../text.ts';
 import { renderAgents } from './agent-list.ts';
-import { agentRows, officeOfDashboard } from '../../dashboard-data.ts';
+import { agentModel, agentRows, officeOfDashboard } from '../../dashboard-data.ts';
+import { renderAgentView, type AgentViewState } from './agent-view.ts';
 import { renderOffice } from './squad-office.ts';
 import { renderEvents } from './event-viewer.ts';
 import { panel, section } from './panel.ts';
@@ -22,15 +23,17 @@ import { renderHelp } from './help-panel.ts';
 import { renderViewer, type ViewerState } from './diff-viewer.ts';
 import { renderFooter, renderTopBar, runState, statusWord, type RunStatusView } from './status-bar.ts';
 import { renderTimeline } from './timeline.ts';
+import { barKeys } from '../keymap.ts';
 
 export type Focus = 'pipeline' | 'approvals' | 'runs' | 'agents' | 'events';
 /** The approval center on screen: the form draws itself (dashboard-approve.ts) within the rows it is given. */
-export interface CenterScreen { render(caps: Caps, height: number): string[] }
+export interface CenterScreen { render(caps: Caps, height: number): string[]; /** `unread` (read it first), `choice` (the plan's question), `form` while a field is typed, `stale`, else `closed` (what its key bar names). */ state?: () => 'unread' | 'choice' | 'form' | 'stale' | 'closed' }
 /**
  * `approveHere`: this dashboard can approve (the approval center, `p`); else the Approvals panel names /approve and
  * taskquoin approve. `quit`: the question asked when quitting while a `taskquoin approve` process still runs.
  */
-export interface UiState { screen: 'main' | 'viewer' | 'center'; focus: Focus; tab: 'runs' | 'agents' | 'events'; pos: Record<Focus, number>; help: boolean; /** The squad's office (`s`) instead of the panels. */ squad?: boolean; notice?: string; viewer?: ViewerState; center?: CenterScreen; approveHere?: boolean; quit?: { short: string; pid: number } }
+export interface UiState { screen: 'main' | 'viewer' | 'center' | 'agent'; focus: Focus; tab: 'runs' | 'agents' | 'events'; pos: Record<Focus, number>; help: boolean; /** The squad's office (`s`) instead of the panels. */ squad?: boolean; notice?: string; mergeInstructions?: string[]; viewer?: ViewerState; center?: CenterScreen; approveHere?: boolean; quit?: { short: string; pid: number };
+  /** The view of one agent (wave 3a): `1 2 3`, or Enter on the Agents panel. */ agent?: AgentViewState }
 export type Mode = 'wide' | 'stacked' | 'narrow' | 'too-small';
 
 export const initialUi = (): UiState => ({ screen: 'main', focus: 'pipeline', tab: 'runs', pos: { pipeline: 0, approvals: 0, runs: 0, agents: 0, events: 0 }, help: false });
@@ -42,10 +45,6 @@ export function layoutMode(caps: Caps): Mode {
 }
 
 const NBSP = ' ';
-const FOOTER_KEYS = (): [string, string][] => [
-  ['r', t('dashboard.frame.key.runs')], ['a', t('dashboard.frame.key.agents')], ['d', t('dashboard.frame.key.diff')], ['l', t('dashboard.frame.key.log')],
-  ['v', t('dashboard.frame.key.verify')], ['p', t('dashboard.frame.key.approvals')], ['s', t('dashboard.frame.key.squad')], ['?', t('dashboard.frame.key.help')], ['q', t('dashboard.frame.key.quit')],
-];
 const TITLE: Record<Focus, () => string> = {
   pipeline: () => t('dashboard.frame.pipeline'), approvals: () => t('dashboard.frame.approvals'), runs: () => t('dashboard.frame.runs'),
   agents: () => t('dashboard.frame.agents'), events: () => t('dashboard.frame.events'),
@@ -152,9 +151,12 @@ function pipelineBody(sel: SelectedRun | undefined, width: number, height: numbe
 
 const markedLabel = (sel: SelectedRun | undefined): string | undefined => (sel && sel.marked > 0 ? tn('dashboard.frame.marked', sel.marked) : undefined);
 
+/** Focused, the panel has a cursor: Enter opens the view of the agent under it (wave 3a). */
 function agentsBody(m: DashboardModel, ui: UiState, width: number, height: number, caps: Caps, now: number): string[] {
-  const rows = renderAgents(agentRows(m.fixed, m.selected), width, caps, now);
-  return rows.slice(clamp(ui.pos.agents, 0, Math.max(0, rows.length - height)));
+  const focused = ui.focus === 'agents' && width > 4;
+  const rows = renderAgents(agentRows(m.fixed, m.selected), focused ? width - 2 : width, caps, now);
+  const from = clamp(ui.pos.agents, 0, Math.max(0, rows.length - height));
+  return rows.slice(from).map((r, i) => (focused ? `${from + i === ui.pos.agents ? mark('cursor', caps) : ' '} ${r}` : r));
 }
 
 function eventsBody(m: DashboardModel, ui: UiState, width: number, height: number, caps: Caps): string[] {
@@ -180,10 +182,11 @@ function body(kind: Focus, m: DashboardModel, ui: UiState, width: number, height
 // ---- frame --------------------------------------------------------------------------------------------------------
 
 function footer(m: DashboardModel, ui: UiState, caps: Caps, keysOnly: boolean): string {
-  const keys = FOOTER_KEYS();
+  const keys = barKeys(ui.squad ? 'squad' : 'main', caps);
   if (m.readError !== undefined) return renderFooter(keys, `${glyph('failed', caps)} ${t('dashboard.frame.readFailed', { time: clock(m.lastChange) })}`, caps, 'red');
   if (ui.notice) return renderFooter(keys, n(ui.notice), caps);
   if (keysOnly) return renderFooter(keys, '', caps);
+  if (ui.focus === 'agents' && !ui.squad) return renderFooter(keys, t('agentView.hint'), caps);
   return renderFooter(keys, `${t('dashboard.frame.readOnly')} ${mark('sep', caps)} ${t('dashboard.frame.lastChange', { time: clock(m.lastChange) })}`, caps);
 }
 
@@ -280,7 +283,7 @@ function tooSmall(caps: Caps): string[] {
 }
 
 function overlay(frame: string[], ui: UiState, caps: Caps): string[] {
-  return boxOver(frame, renderHelp(ui.screen, caps.columns, caps, ui.approveHere === true), caps);
+  return boxOver(frame, renderHelp(ui.screen === 'viewer' ? 'viewer' : ui.screen === 'agent' ? 'agent' : ui.squad ? 'squad' : 'main', caps.columns, caps, ui.approveHere === true), caps);
 }
 
 /** The quit question while `taskquoin approve` still runs: it continues, quitting does not stop it, q quits, Esc stays. */
@@ -291,7 +294,8 @@ function quitBox(q: NonNullable<UiState['quit']>, caps: Caps): string[] {
   return panel({ title: fold(t('dashboard.quit.title')), body, width: w, height: body.length + 2, focused: true }, caps);
 }
 
-function boxOver(frame: string[], box: string[], caps: Caps): string[] {
+/** `box` centred over the rows between the first and the last line of `frame` (the help overlay, the quit question). */
+export function boxOver(frame: string[], box: string[], caps: Caps): string[] {
   const midH = caps.rows - 2;
   const shown = box.slice(0, midH);
   const top = 1 + Math.floor((midH - shown.length) / 2);
@@ -308,10 +312,19 @@ export function renderDashboard(m: DashboardModel, ui: UiState, caps: Caps, now:
   else {
     lines = ui.squad ? squadView(m, ui, caps, now) : mode === 'wide' ? wide(m, ui, caps, now) : mode === 'stacked' ? stacked(m, ui, caps, now) : narrow(m, ui, caps, now);
     if (ui.screen === 'viewer' && ui.viewer) lines = renderViewer(ui.viewer, caps, caps.rows);
+    else if (ui.screen === 'agent' && ui.agent) lines = renderAgentView(agentModel(m), ui.agent, caps, caps.rows, now);
     else if (ui.screen === 'center' && ui.center) {
       // the run's top bar, then the centre: the keyboard belongs to the form (no help overlay there)
+      // the last row is the centre's key bar: its keys in its state, and the reminder that none approves on its own
       const top = topBar(m, caps);
-      lines = mode === 'narrow' ? [top, ...ui.center.render(caps, caps.rows - 1)] : [top, '', ...ui.center.render(caps, caps.rows - 2)];
+      const bar = renderFooter(barKeys('center', caps, ui.center.state?.() ?? 'form'), t('reading.help.noKey'), caps);
+      const merge = (ui.mergeInstructions?.flatMap(line => wrap(line.trim(), caps.columns)) ?? []).slice(0, Math.max(0, caps.rows - 8));
+      const header = mode === 'narrow' ? [top] : [top, ''];
+      lines = [...header, ...ui.center.render(caps, caps.rows - header.length - merge.length - 1), ...merge, bar];
+    }
+    if (ui.screen === 'main' && ui.mergeInstructions?.length) {
+      const merge = ui.mergeInstructions.flatMap(line => wrap(line.trim(), caps.columns));
+      lines.splice(caps.rows - 1 - merge.length, merge.length, ...merge);
     }
     if (ui.help && ui.screen !== 'center') lines = overlay(lines, ui, caps);
     if (ui.quit) lines = boxOver(lines, quitBox(ui.quit, caps), caps);

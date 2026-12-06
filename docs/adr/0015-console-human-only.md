@@ -19,6 +19,10 @@ commands) would let a model type them through its own tools: the human gate woul
 3. **`/approve <plan|commit>`** shows the pending hash and what to read, then approves only if the human **retypes** the
    12-character hash; empty or different input approves nothing. The approver's name is asked once per session and
    recorded as `<name> (via taskquoin console)`.
+
+   **Superseded in part by [ADR-0020](0020-approve-by-reading.md).** The viewer is the default terminal approval path.
+   The plain console retains hash confirmation after displaying the artifact.
+
 4. The console is **never** installed as slash commands inside Claude Code or Codex.
 5. The security boundary is unchanged and is NOT the console: agents cannot write the control store (sandbox
    denyWrite + hook), so they cannot approve through any interface. The console does not require a TTY (a TTY check

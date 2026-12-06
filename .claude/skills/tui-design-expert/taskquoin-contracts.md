@@ -20,7 +20,8 @@ what is here or computed live; anything else is "unknown".
 - `artifacts`: name → sha256. Names: `memory, plan, challenge-<id>, challenge, workspace-baseline, implement-N,
   ignored-N, verify-N, red-N, diff-N, review-N-<id>, review-N`.
 - `approvals[node]` = `{ approvedBy, at, binding }`; `lastVerify` = `{ passed, exitCode, treeChanged }`;
-  `lastVerdict` = `APPROVE | CHANGES_REQUESTED`; `branch` = `taskquoin/<runId>`; `commit` = the sha once committed.
+  `lastVerdict` = `APPROVE | CHANGES_REQUESTED`; `branch` = `taskquoin/<runId>`; `startBranch` = the name of the
+  branch the run started from (absent on a detached HEAD and in older runs); `commit` = the sha once committed.
 
 ## Events (`runs/<runId>/events.jsonl`)
 
@@ -56,15 +57,16 @@ this file yet.
   message; the challenge is not part of it). **Commit** binding = `reviewedTree`, a **git tree id** (not a sha256).
 - `approve` accepts a hex prefix of 12–64 characters of the binding and a non-empty name; it stores the full binding.
   The workflow re-checks the binding when it resumes, and the commit node checks that the candidate tree still equals it.
-- Console contract (ADR-0015): nothing starts without `/`; `/approve <plan|commit>` re-reads the pending gate right
-  before showing it, asks the approver's name **once per session first** (a `/…` line is never a name), then asks to
-  retype the 12-character hash; empty input cancels, a different input fails. Recorded as
-  `<name> (via taskquoin console)`. In a terminal, lines typed before the prompt are discarded with a notice; piped
-  input (scripts, tests) is kept. Ctrl+C does not stop a run. The console is never installed as slash commands inside
-  Claude Code or Codex.
-- A dashboard approval form keeps all of it: same function, same re-read, same retype (the 12 characters typed go to
-  `approve` as `expect`), the name asked once per dashboard session and kept in memory only, recorded
-  `<name> (via taskquoin dashboard)`.
+- Under ADR-0020, a terminal viewer must show every line of the plan or every file of the current diff before
+  approval. Coverage is session-local and bound to the exact artifact SHA and pending gate binding. The plan
+  uses a default-Later choice. The commit asks for the displayed word or a 12–64 hex prefix. The plain console
+  uses full `/show` followed by the typed or pasted hash prefix. Re-check the binding after the last keystroke.
+- Prefill the approver from `git config user.name`. Show the name, allow editing, and ask once per session if
+  missing. Ignore pre-prompt input and reject Enter received in a burst. The Dashboard keeps its own read records
+  and delegates approval through the existing binding check. The console preserves piped input for plain forms.
+- Console free text can start a run only after an explicit Yes in the default-No choice. The console stays out
+  of native agent runtimes.
+
 
 ## Governance data
 

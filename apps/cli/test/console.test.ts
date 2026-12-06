@@ -1,8 +1,12 @@
 /**
- * PROVES (pure, no terminal): the `taskquoin console` loop parses `/` commands only (plain text never starts anything),
- * keeps a current run, and approves ONLY after the human retypes the pending hash (12 chars) — wrong or empty input
- * approves nothing; the approver's name is asked once per session and recorded "via taskquoin console". A typed
- * unknown run id or command name is echoed as visible markers, never raw.
+ * PROVES (pure, no terminal): the `taskquoin console` loop runs `/` commands; plain text is a request that starts a
+ * run only after the "Start this run?" question, whose default (Enter, Esc, end of input) starts nothing; it keeps a
+ * current run, and approves ONLY after the human types or pastes the pending hash once it was shown (12 to 64 hex
+ * characters, spaces and upper case forgiven) — wrong or empty input approves nothing; the approver's name is git's
+ * user.name when there is one (shown, `/as` changes it), else asked once per session, and recorded "via taskquoin
+ * console". At a terminal a run that stops at a gate asks what to do (read, the approval form, later): no sequence of
+ * answers to those questions approves. The "/" menu marks the chosen command by a glyph, and its arrow keys insert
+ * and never run. A typed unknown run id or command name is echoed as visible markers, never raw.
  * Under a wide-character (zh-CN) catalog, the `/` menu and the banner keep their second column at one display column.
  * `withTerminalReleased` (fakes) pauses readline, turns raw mode off and leaves SIGINT to the installer, restoring all.
  * DOES NOT PROVE: the readline wiring and the real CLI commands — features/console.feature does (the pseudo-terminal
@@ -11,7 +15,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { lineReader, runConsole, type ConsoleCommands } from '../src/console.ts';
+import { lineReader, runConsole, type ConsoleCommands, type ConsoleIO, type ConsoleStart } from '../src/console.ts';
+import type { ChoiceModel } from '../src/tui/components/choice.ts';
+import { codeWord } from '../src/code-word.ts';
+import type { ViewResult } from '../src/view-cli.ts';
 import { setLanguage, t } from '../src/i18n/index.ts';
 import { displayWidth } from '../src/i18n/width.ts';
 import type { Caps } from '../src/tui/caps.ts';
@@ -32,8 +39,8 @@ const IDS = ['planning', 'critique', 'plan-approval', 'implementation', 'verify'
 const VIEW = (over: Partial<RunView<Neutral>> = {}): RunView<Neutral> => ({ runId: 'run-20261115T110000-bbbbbb' as Neutral, status: 'waiting-approval', current: 'approve-plan', attempts: 0, startedAt: '' as Neutral,
   steps: IDS.map((id): RunView<Neutral>['steps'][number] => id === 'planning' ? { id, state: 'done', attempts: [], artifacts: ['plan' as Neutral] }
     : id === 'critique' ? { id, state: 'done', attempts: [], artifacts: ['challenge' as Neutral], outcome: 'challenged:APPROVE' as Neutral } : { id, state: 'pending', attempts: [], artifacts: [] }), ...over });
-function session(lines: string[], over: Partial<ConsoleCommands> = {}) {
-  const input = [...lines]; const out: string[] = []; const calls: string[] = [];
+function session(lines: string[], over: Partial<ConsoleCommands> = {}, ioOver: Partial<ConsoleIO> = {}, start: ConsoleStart = {}, caps?: Caps) {
+  const input = [...lines]; const out: string[] = []; const calls: string[] = []; const bars: string[] = [];
   let runs = ['run-20261115T100000-aaaaaa'];
   const cmds: ConsoleCommands = {
     run: async (r) => { calls.push(`run:${r}`); runs = [...runs, 'run-20261115T110000-bbbbbb']; return { code: 0, runId: 'run-20261115T110000-bbbbbb' }; },
@@ -42,6 +49,7 @@ function session(lines: string[], over: Partial<ConsoleCommands> = {}) {
     approve: async (r, g, e, as) => { calls.push(`approve:${r}:${g}:${e}:${as}`); return 0; },
     resume: async (r) => { calls.push(`resume:${r}`); return 0; },
     dashboard: async (r) => { calls.push(`dashboard:${r ?? ''}`); return 1; },
+    agent: async (r, a) => { calls.push(`agent:${r}:${a}`); return 0; },
     doctor: async () => { calls.push('doctor'); return 0; },
     skills: async () => { calls.push('skills'); return 0; },
     agents: async () => { calls.push('agents'); return 0; },
@@ -51,18 +59,18 @@ function session(lines: string[], over: Partial<ConsoleCommands> = {}) {
     approval: () => ({ run: VIEW(), acceptedRisks: [] }),
     ...over,
   };
-  const io = { ask: async (q: string) => { out.push(q); return input.shift(); }, out: (s = '') => { out.push(s); }, err: (s: string) => { out.push(s); } };
-  return { done: runConsole(io, cmds), out, calls };
+  const io: ConsoleIO = { ask: async (q: string, o?: { bar?: string }) => { out.push(q); if (o?.bar !== undefined) bars.push(o.bar); return input.shift(); }, out: (s = '') => { out.push(s); }, err: (s: string) => { out.push(s); }, ...ioOver };
+  return { done: runConsole(io, cmds, undefined, caps, start), out, calls, bars };
 }
 
-test('only `/` commands act: plain text is a hint, unknown commands are refused, /quit and end of input stop', async () => {
+test('plain text asks before starting and a line that is not an answer starts nothing; unknown commands are refused, /quit and end of input stop', async () => {
   await inLang('fr', async () => {
     const s = session(['ajoute une fonction sum', '/nope', '/help', '/quit', '/run never']);
     assert.equal(await s.done, 1, 'an unknown command fails the session (scripts see it)');
     assert.deepEqual(s.calls, [], 'nothing ran');
-    assert.ok(s.out.some(l => /tapez \/run <demande>/.test(l)), 'plain text explains how to start a run');
+    assert.ok(s.out.some(l => /Lancer ce run \? › Non/.test(l)), 'plain text asks, and the next line (a command, not an answer) is a no');
     assert.ok(s.out.some(l => /commande inconnue : \/nope/.test(l)));
-    assert.ok(s.out.some(l => /\/approve <plan\|commit>/.test(l)), '/help lists the commands');
+    assert.ok(s.out.some(l => /\/approve \[plan\|commit\]/.test(l)), '/help lists the commands');
     assert.equal(await session([]).done, 0, 'end of input ends the session');
   });
 });
@@ -84,7 +92,7 @@ test('a CLI line typed in the console runs as the console command, selecting the
     await s.done;
     assert.deepEqual(s.calls, ['show:run-20261115T100000-aaaaaa:plan', 'show:run-20261115T100000-aaaaaa:challenge', 'status:run-20261115T100000-aaaaaa', 'status:run-20261115T100000-aaaaaa']);
     assert.ok(s.out.some(l => l.includes('→ /show plan')), 'says which console command it ran');
-    assert.ok(s.out.some(l => /Rien n'est lancé sans commande/.test(l)), 'free text still starts nothing');
+    assert.ok(s.out.some(l => /Lancer ce run \? › Non/.test(l)), 'free text still starts nothing by itself');
   });
 });
 
@@ -200,7 +208,7 @@ test('slash menu: typing "/" lists every command with its description; it narrow
     assert.equal(all.filter(l => l.startsWith('  /')).length, CONSOLE_COMMANDS.length);
     assert.deepEqual(all.filter(l => !l.startsWith(' ')), ['Lancer', 'Revue', 'Diagnostic', 'Console'], 'grouped under the four translated titles');
     assert.ok(all.indexOf('Revue') < all.findIndex(l => /^\s+\/approve/.test(l)) && all.findIndex(l => /^\s+\/approve/.test(l)) < all.indexOf('Diagnostic'));
-    assert.ok(all.some(l => /^\s+\/approve <plan\|commit>\s+approuver/.test(l)), all.join('\n'));
+    assert.ok(all.some(l => /^\s+\/approve \[plan\|commit\]\s+approuver/.test(l)), all.join('\n'));
     assert.deepEqual(slashMenu('/ap').filter(l => l.startsWith(' ')).map(l => l.trim().split(/\s/)[0]), ['/approve']);
     assert.deepEqual(slashMenu('/s').filter(l => l.startsWith(' ')).map(l => l.trim().split(/\s/)[0]).sort(), ['/show', '/skills', '/status']);
     assert.deepEqual(slashMenu('/approve plan'), [], 'gone once the command has arguments');
@@ -264,11 +272,11 @@ test('squad: an OpenCode agent shows its provider (opencode:openai)', async () =
 test('the console speaks the selected language: English by default, French on request', async () => {
   const text = async (code: string) => inLang(code, async () => { const s = session(['/help', 'build me a sum', '/quit']); await s.done; return s.out.join('\n'); });
   const en = await text('en');
-  assert.match(en, /Commands/); assert.match(en, /Nothing starts without a command/);
+  assert.match(en, /Commands/); assert.match(en, /Start this run\? › No/);
   const fr = await text('fr');
-  assert.match(fr, /Commandes/); assert.match(fr, /Rien n'est lancé sans commande/);
+  assert.match(fr, /Commandes/); assert.match(fr, /Lancer ce run \? › Non/);
   const { consoleHelp, commandDocs } = await import('../src/console.ts');
-  assert.equal(commandDocs().length, 14);
+  assert.equal(commandDocs().length, 18);
   assert.notEqual(await inLang('en', () => consoleHelp()), await inLang('fr', () => consoleHelp()), 'help is computed at call time, not at module load');
 });
 
@@ -276,7 +284,7 @@ test('CJK: the / menu description column and the banner second column start at o
   const { slashMenu, renderBanner, squadOf } = await import('../src/console.ts');
   const wide: Record<string, string> = {
     'console.doc.run': '启动受管运行', 'console.doc.runs': '列出所有运行', 'console.doc.use': '选择当前运行', 'console.doc.status': '当前运行的历史',
-    'console.doc.show': '显示产物', 'console.doc.approve': '批准流程', 'console.doc.dashboard': '实时只读看板', 'console.doc.resume': '恢复运行', 'console.doc.agents': '代理及其权限',
+    'console.doc.show': '显示产物', 'console.doc.approveReading': '批准流程', 'console.doc.plan': '阅读计划', 'console.doc.diff': '阅读改动', 'console.doc.as': '签名的名字', 'console.doc.as.args': '[<名字>]', 'console.doc.dashboard': '实时只读看板', 'console.doc.agent': '跟踪当前运行的代理', 'console.doc.resume': '恢复运行', 'console.doc.agents': '代理及其权限',
     'console.doc.doctor': '机器状态', 'console.doc.skills': '已安装技能', 'console.doc.upgrade': '升级工具版本', 'console.doc.upgrade.args': '[auto|path|install]', 'console.doc.help': '帮助', 'console.doc.quit': '退出控制台',
     'console.role.planner': '架构师', 'console.role.implementer': '开发者', 'console.role.challenger': '审阅者', 'console.role.security': '安全',
     'console.role.tester': '测试员',
@@ -356,7 +364,7 @@ test('an unknown command suggests the closest one; /help <command> explains one'
   assert.equal(await s.done, 1);
   assert.ok(s.out.includes('unknown command /aprove — did you mean /approve?'), s.out.join('\n'));
   assert.ok(s.out.includes('unknown command: /zzzzzz — /help for the list'));
-  assert.ok(s.out.includes('/approve <plan|commit>') && s.out.includes('  approve: shows the pending hash, you retype it'));
+  assert.ok(s.out.includes('/approve [plan|commit]') && s.out.includes('  approve what waits: read it to the end, then choose (plan) or type the word shown (commit)'));
   assert.ok(s.out.includes('/use <run>'));
   assert.deepEqual(s.calls, []);
   const e = session(['/aprove\x1b', '/quit']); await e.done;
@@ -464,7 +472,7 @@ test('squad: a translated role or note keeps its ZWNJ (never neutralised whole);
   } finally { setLanguage('en'); }
 });
 
-test('/approve shows what the approval is bound to and what there is to read, before the unchanged retype', async () => {
+test('/approve shows what the approval is bound to and what there is to read, then the fingerprint alone on its line, then the prompt', async () => {
   const s = session(['/run x', '/approve plan', 'alice', HASH.slice(0, 12), '/quit']); await s.done;
   const at = (re: RegExp) => s.out.findIndex(l => re.test(l));
   const screen = s.out.find(l => /Bound to the plan/.test(l) && l.includes(HASH.slice(0, 12)));
@@ -472,15 +480,18 @@ test('/approve shows what the approval is bound to and what there is to read, be
   assert.match(s.out.join('\n'), /Critique\s+✔ APPROVE\s+\/show challenge/);
   assert.match(s.out.join('\n'), /Plan\s+· to read\s+\/show plan/);
   assert.match(s.out.join('\n'), /Approver\s+alice \(via taskquoin console\)/);
-  assert.ok(at(/Bound to the plan/) < at(/^Retype /), 'the screen comes before the retype prompt');
+  assert.ok(at(/Bound to the plan/) < at(/^Fingerprint: $/), 'the screen comes before the prompt');
+  assert.equal(s.out[at(/^Fingerprint: $/) - 1], HASH.slice(0, 12), 'the fingerprint is alone on the line above the prompt: no indent, no punctuation (a double click selects it)');
+  assert.match(s.out[at(/^Fingerprint: $/) - 2]!, /No key approves on its own\. Retype or paste/);
   assert.equal(s.calls.filter(c => c.startsWith('approve')).length, 1);
 });
 
-test('/show NAME then /approve: that artifact is listed as read; one that could not be shown is not', async () => {
+test('/show NAME then /approve: that artifact is listed as displayed (▤, not read to the end); one that could not be shown is not', async () => {
   const cmds = { show: async (r: string, a?: string) => { return a === 'nope' ? 1 : 0; } };
   const s = session(['/run x', '/show plan', '/show nope', '/approve plan', 'alice', '', '/quit'], cmds); await s.done;
   const read = s.out.find(l => /Read this session/.test(l))!;
-  assert.match(read, /✔ plan/); assert.doesNotMatch(read, /nope/); assert.match(read, /· challenge/);
+  assert.match(read, /▤ plan/); assert.doesNotMatch(read, /nope/); assert.match(read, /· challenge/);
+  assert.match(s.out.join('\n'), /Plan\s+▤ displayed/);
   const none = session(['/run x', '/approve plan', 'alice', '', '/quit']); await none.done;
   assert.match(none.out.find(l => /Read this session/.test(l))!, /nothing yet/);
   // reading is per run: another run's /show does not count
@@ -503,12 +514,12 @@ test('/approve commit hands the retyped hash to the same approve path as the CLI
 test('the pending binding changing between the display and the retype: refused with the reason, nothing approved', async () => {
   for (const gate of ['plan', 'commit'] as const) {
     const seen: { out?: string[] } = {};
-    const asked = () => !!seen.out?.some(l => /^Retype /.test(l));
+    const asked = () => !!seen.out?.some(l => /^Fingerprint: $/.test(l));
     const s = session(['/run x', `/approve ${gate}`, 'alice', HASH.slice(0, 12), '/quit'], { pending: () => ({ gate, binding: asked() ? 'f'.repeat(40) : HASH }) });
     seen.out = s.out;
     assert.equal(await s.done, 1, gate);
     assert.deepEqual(s.calls.filter(c => c.startsWith('approve')), [], gate);
-    assert.ok(s.out.some(l => /^Retype /.test(l)), `${gate}: it was offered, then refused after the retype`);
+    assert.ok(s.out.some(l => /^Fingerprint: $/.test(l)), `${gate}: it was offered, then refused after the retype`);
     const reason = gate === 'plan' ? /the plan changed after it was shown: nothing is approved — run \/approve plan again/
       : /the tree waiting for approval changed after it was shown: nothing is approved — run \/approve commit again/;
     assert.ok(s.out.some(l => reason.test(l)), `${gate}: ${s.out.join('\n')}`);
@@ -517,11 +528,28 @@ test('the pending binding changing between the display and the retype: refused w
 
 test('the gate no longer pending after the retype (approved elsewhere): refused, nothing approved', async () => {
   const seen: { out?: string[] } = {};
-  const s = session(['/run x', '/approve plan', 'alice', HASH.slice(0, 12), '/quit'], { pending: () => (seen.out?.some(l => /^Retype /.test(l)) ? undefined : { gate: 'plan', binding: HASH }) });
+  const s = session(['/run x', '/approve plan', 'alice', HASH.slice(0, 12), '/quit'], { pending: () => (seen.out?.some(l => /^Fingerprint: $/.test(l)) ? undefined : { gate: 'plan', binding: HASH }) });
   seen.out = s.out;
   assert.equal(await s.done, 1);
   assert.deepEqual(s.calls.filter(c => c.startsWith('approve')), []);
   assert.ok(s.out.some(l => /is no longer waiting for the plan approval/.test(l)));
+});
+
+test('/agent opens the selected run in a terminal and resumes accepting commands after exit', async () => {
+  const run = 'run-20261115T100000-aaaaaa';
+  const s = session([`/use ${run}`, '/agent 2', '/agent planner', '/status', '/quit'],
+    { canView: () => true }, { terminal: true });
+  assert.equal(await s.done, 0);
+  assert.deepEqual(s.calls, [`agent:${run}:2`, `agent:${run}:planner`, `status:${run}`]);
+});
+
+test('/agent requires a run, an agent and a terminal', async () => {
+  const s = session(['/agent 2', '/use run-20261115T100000-aaaaaa', '/agent', '/agent 2', '/quit']);
+  assert.equal(await s.done, 1);
+  assert.deepEqual(s.calls, []);
+  assert.ok(s.out.some(l => l.includes('no run selected')));
+  assert.ok(s.out.some(l => l.includes('/agent <n|name>')));
+  assert.ok(s.out.some(l => l.includes('needs an interactive terminal')));
 });
 
 test('/dashboard: runs the dashboard with the current run, its refusal is not a failed command, /help dashboard, listed under Review and fitting 40 columns', async () => {
@@ -537,4 +565,290 @@ test('/dashboard: runs the dashboard with the current run, its refusal is not a 
     for (const l of menu) assert.ok(displayWidth(l) <= 40, l);
     assert.ok(commandDocs().some(([c]) => c === '/dashboard'));
   });
+});
+
+// ---- wave 1 of the novice plan: the "Start this run?" question, the gate question, /approve without friction, the key bar, the arrow menu ----
+
+const RUN_B = 'run-20261115T110000-bbbbbb';
+/** A fake arrow prompt: answers each question from `picks` (else its cancel option) and records the models asked. */
+function picker(picks: number[]) {
+  const asked: ChoiceModel[] = [];
+  return { asked, choose: async (m: ChoiceModel) => { asked.push(m); return picks.length ? picks.shift()! : m.cancel; } };
+}
+
+test('free text starts a run ONLY on an explicit yes: Enter, end of input and any other line start nothing; the default option is No', async () => {
+  const yes = session(['Add a sum function', '2', '/quit']); await yes.done;
+  assert.deepEqual(yes.calls, ['run:Add a sum function'], 'the request is the text typed, started after "2"');
+  assert.ok(yes.out.some(l => /Start this run\? › Yes/.test(l)));
+  const enter = session(['Add a sum function', '', '/quit']); await enter.done;
+  assert.deepEqual(enter.calls, [], 'Enter alone is the default: No');
+  const eof = session(['Add a sum function']); assert.equal(await eof.done, 0);
+  assert.deepEqual(eof.calls, [], 'the end of input starts nothing');
+  const other = session(['Add a sum function', '/status', '/quit']); assert.equal(await other.done, 1);
+  assert.deepEqual(other.calls, [], 'a line that is not an answer is a no');
+  assert.ok(other.out.some(l => /no run selected/.test(l)), 'and that line is then read as a command: nothing typed is swallowed');
+  const words = session(['Add a sum function', 'yes', 'y', '/quit']); await words.done;
+  assert.deepEqual(words.calls, [], 'only the number of the option answers: a word starts nothing (it is asked about in turn)');
+  // with the arrows: the model itself says the default and the cancel are No
+  const p = picker([1]);
+  const arrows = session(['Add a sum function', '/quit'], {}, { choose: p.choose }); await arrows.done;
+  assert.deepEqual(p.asked.map(m => [m.question, m.options, m.initial, m.cancel]), [['Start this run?', ['No', 'Yes'], 0, 0]]);
+  assert.deepEqual(arrows.calls, ['run:Add a sum function']);
+  const esc = session(['Add a sum function', '/quit'], {}, { choose: picker([]).choose }); await esc.done;
+  assert.deepEqual(esc.calls, [], 'Esc (the cancel option) starts nothing');
+});
+
+test('taskquoin "<request>": the request is asked first, behind the same question; its default starts nothing', async () => {
+  const no = session(['', '/quit'], {}, {}, { request: 'Add a sum function' }); await no.done;
+  assert.deepEqual(no.calls, []);
+  assert.ok(no.out.includes('taskquoin › Add a sum function'), 'the request is shown as if typed');
+  const yes = session(['2', '/quit'], {}, {}, { request: 'Add a sum function' }); await yes.done;
+  assert.deepEqual(yes.calls, ['run:Add a sum function']);
+  const hostile = session(['', '/quit'], {}, {}, { request: 'x\x1b[2Jy' }); await hostile.done;
+  assert.ok(!hostile.out.some(l => l.includes('\x1b')), 'the request from the command line is shown neutralised');
+});
+
+test('/approve alone approves the gate that waits; `approve` and `taskquoin approve` typed in the console do the same', async () => {
+  for (const line of ['/approve', 'approve', 'taskquoin approve', 'approve plan', `taskquoin approve ${RUN_B} plan --expect ${HASH.slice(0, 12)} --as someone`]) {
+    const s = session(['/run x', line, 'alice', HASH.slice(0, 12), '/quit']); assert.equal(await s.done, 0, line);
+    assert.deepEqual(s.calls.filter(c => c.startsWith('approve')), [`approve:${RUN_B}:plan:${HASH.slice(0, 12)}:alice (via taskquoin console)`], line);
+  }
+  const commit = session(['/run x', '/approve', 'alice', HASH.slice(0, 12), '/quit'], { pending: () => ({ gate: 'commit', binding: HASH }) }); await commit.done;
+  assert.deepEqual(commit.calls.filter(c => c.startsWith('approve')).map(c => c.split(':')[2]), ['commit'], 'the gate is the one that waits');
+  const none = session(['/use run-20261115T100000-aaaaaa', '/approve', '/quit']); assert.equal(await none.done, 1);
+  assert.ok(none.out.some(l => /is not waiting for an approval/.test(l)), 'nothing waits: said, nothing asked');
+  const text = session(['/run x', 'approve the new API please', '', '/quit']); await text.done;
+  assert.ok(text.out.some(l => /Start this run\?/.test(l)), 'a sentence that begins with "approve" is a request, not the command');
+  assert.deepEqual(text.calls.filter(c => c.startsWith('approve')), []);
+});
+
+test('the fingerprint may be pasted: the whole hash, upper case and spaces are accepted like --expect; anything else approves nothing', async () => {
+  const { matchesBinding } = await import('../src/console.ts');
+  const short = HASH.slice(0, 12);
+  for (const typed of [short, HASH, HASH.toUpperCase(), `  ${short}  `, `${short.slice(0, 4)} ${short.slice(4, 8)} ${short.slice(8)}`, HASH.slice(0, 20)]) {
+    const s = session(['/run x', '/approve', 'alice', typed, '/quit']); assert.equal(await s.done, 0, typed);
+    const sent = typed.replace(/\s+/g, '').toLowerCase();
+    assert.deepEqual(s.calls.filter(c => c.startsWith('approve')), [`approve:${RUN_B}:plan:${sent}:alice (via taskquoin console)`], typed);
+    assert.equal(matchesBinding(typed, HASH), sent);
+  }
+  for (const typed of [short.slice(0, 11), 'deadbeef0000', short + 'zz', HASH + 'ab', 'approve', short.replace('a', 'b')]) {
+    const s = session(['/run x', '/approve', 'alice', typed, '/quit']); assert.equal(await s.done, 1, typed);
+    assert.deepEqual(s.calls.filter(c => c.startsWith('approve')), [], `"${typed}" approves nothing`);
+    assert.equal(matchesBinding(typed, HASH), undefined);
+  }
+});
+
+test('the approver is git\'s user.name when there is one (said on the screen, /as changes it); without it the name is asked', async () => {
+  const git = session(['/run x', '/approve', HASH.slice(0, 12), '/quit'], { approver: () => 'alice' }); assert.equal(await git.done, 0);
+  assert.deepEqual(git.calls.filter(c => c.startsWith('approve')).map(c => c.split(':').at(-1)), ['alice (via taskquoin console)']);
+  assert.ok(!git.out.some(l => /^Your name/.test(l)), 'no name question');
+  assert.ok(git.out.some(l => /Signed with your git name \(alice\) — \/as <name> changes it\./.test(l)), git.out.join('\n'));
+  const changed = session(['/as bob', '/run x', '/approve', HASH.slice(0, 12), '/as', '/quit'], { approver: () => 'alice' }); await changed.done;
+  assert.deepEqual(changed.calls.filter(c => c.startsWith('approve')).map(c => c.split(':').at(-1)), ['bob (via taskquoin console)'], '/as wins over git');
+  assert.ok(!changed.out.some(l => /Signed with your git name/.test(l)));
+  assert.ok(changed.out.filter(l => /Approvals of this session are signed: bob/.test(l)).length === 2, '/as alone says the name');
+  const hostile = session(['/as a\x1b[31mb', '/quit']); await hostile.done;
+  assert.ok(!hostile.out.some(l => l.includes('\x1b')), 'a typed name is shown neutralised');
+  const blank = session(['/as', '/quit'], { approver: () => '  ' }); await blank.done;
+  assert.ok(blank.out.some(l => /No name yet/.test(l)));
+});
+
+test('at a terminal a run that stops at a gate asks what to do: read (the default), the approval form, or later (Esc); never asked of a script', async () => {
+  const script = session(['/run x', '/quit']); await script.done;
+  assert.ok(!script.out.some(l => /What do you want to do/.test(l)), 'piped input: no question');
+
+  const later = picker([]);
+  const a = session(['/run x', '/quit'], {}, { terminal: true, choose: later.choose }); await a.done;
+  assert.deepEqual(later.asked.map(m => [m.question, m.options, m.initial, m.cancel]), [['The plan is ready. What do you want to do?', ['Read the plan', 'Approve…', 'Later'], 0, 2]]);
+  assert.deepEqual(a.calls, ['run:x'], 'Later: nothing else happens');
+
+  const read = picker([0, 2]);
+  const b = session(['/run x', '/quit'], {}, { terminal: true, choose: read.choose }); await b.done;
+  assert.deepEqual(b.calls, ['run:x', `show:${RUN_B}:plan`], 'Read runs /show plan');
+  assert.deepEqual(read.asked.map(m => m.initial), [0, 1], 'asked again after reading, the form under the cursor');
+  assert.deepEqual(read.asked.map(m => m.cancel), [2, 2], 'Esc is always Later');
+
+  // "Approve…" only opens the form: the fingerprint is still typed. Then the next gate (the commit) asks in turn.
+  let gate: 'plan' | 'commit' | undefined = 'plan';
+  const form = picker([1, 2]);
+  const c = session(['/run x', HASH.slice(0, 12), '/quit'], { approver: () => 'alice', pending: () => (gate ? { gate, binding: gate === 'plan' ? HASH : 'c'.repeat(40) } : undefined),
+    approve: async (r, g, e, as) => { c.calls.push(`approve:${r}:${g}:${e}:${as}`); gate = 'commit'; return 0; }, artifacts: () => ['diff-1', 'diff-2', 'plan', 'verify-2'] }, { terminal: true, choose: form.choose });
+  await c.done;
+  assert.deepEqual(c.calls, ['run:x', `approve:${RUN_B}:plan:${HASH.slice(0, 12)}:alice (via taskquoin console)`]);
+  assert.deepEqual(form.asked.map(m => m.options[0]), ['Read the plan', 'Read the diff'], 'the commit gate asks next');
+  const d = session(['/run x', '/quit'], { pending: () => ({ gate: 'commit', binding: HASH }), artifacts: () => ['diff-1', 'diff-10', 'diff-2'] }, { terminal: true, choose: picker([0, 2]).choose }); await d.done;
+  assert.deepEqual(d.calls, ['run:x', `show:${RUN_B}:diff-10`], 'Read shows the latest diff');
+
+  // typed form (TERM=dumb, plain mode): the same question in lines, answered by a number
+  const typed = session(['/run x', '1', '3', '/quit'], {}, { terminal: true }); await typed.done;
+  assert.deepEqual(typed.calls, ['run:x', `show:${RUN_B}:plan`]);
+  assert.ok(typed.out.some(l => /^ {4}2\. Approve…$/.test(l)) && typed.out.some(l => /Your choice \[1-3, Enter = 1\]:/.test(l)), typed.out.join('\n'));
+});
+
+test('CONTRACT: no sequence of answers to the choice questions approves, and a run starts only on the explicit Yes', async () => {
+  // every sequence of three answers to up to three questions, with nothing typed at any prompt (Enter alone)
+  for (let code = 0; code < 27; code++) {
+    const picks = [code % 3, Math.floor(code / 3) % 3, Math.floor(code / 9) % 3];
+    const s = session(['/run x', '', '', '', '/resume', '', '', '/quit'], { approver: () => 'alice' }, { terminal: true, choose: picker([...picks]).choose });
+    await s.done;
+    assert.deepEqual(s.calls.filter(c => c.startsWith('approve')), [], `picks ${picks}: a choice never approves`);
+    assert.equal(s.calls.filter(c => c.startsWith('run:')).length, 1, `picks ${picks}: only the /run typed`);
+  }
+  for (const pick of [0, 1]) {
+    const s = session(['do something', '/quit'], {}, { terminal: true, choose: picker([pick, 2]).choose }); await s.done;
+    assert.equal(s.calls.filter(c => c.startsWith('run:')).length, pick, `free text, answer ${pick}`);
+    assert.deepEqual(s.calls.filter(c => c.startsWith('approve')), []);
+  }
+});
+
+test('the key bar under the prompt: the commands to type next, the waiting approval first; it fits 40 to 200 columns and loses its labels before its keys', async () => {
+  const { consoleKeyBar } = await import('../src/console.ts');
+  const plainCaps = (columns: number): Caps => ({ ...CAPS, colorDepth: 0, columns });
+  assert.equal(consoleKeyBar(undefined, plainCaps(100)), ' / commands  Tab complete  ↑↓ history  /help help  /quit quit');
+  assert.equal(consoleKeyBar({ gate: 'plan' }, plainCaps(100)), ' /plan read  /approve approve  /dashboard follow  /help help  /quit quit');
+  assert.equal(consoleKeyBar({ gate: 'commit' }, plainCaps(100)), ' /diff read  /approve approve  /dashboard follow  /help help  /quit quit');
+  assert.equal(consoleKeyBar(undefined, plainCaps(40)), ' / Tab ↑↓ /help /quit', 'narrow: the labels go, every key stays');
+  assert.equal(consoleKeyBar(undefined, { ...plainCaps(100), charset: 'ascii' }), ' / commands  Tab complete  Up Down history  /help help  /quit quit');
+  for (const code of ['en', 'fr', 'ja', 'ar']) await inLang(code, () => {
+    for (const cols of [40, 41, 60, 80, 120, 200]) for (const w of [undefined, { gate: 'plan' as const }, { gate: 'commit' as const }]) {
+      const bar = consoleKeyBar(w, plainCaps(cols));
+      assert.ok(displayWidth(bar) <= cols, `${code} ${cols}: "${bar}"`);
+      assert.ok(bar.includes('/quit') && bar.includes('/help'), `${code} ${cols}: help and the way out stay`);
+    }
+  });
+  // the loop hands it to the prompt: idle, then the gate once a run waits; a name or hash prompt gets none
+  const s = session(['/run x', '/approve', 'alice', '', '/quit'], {}, {}, {}, plainCaps(100)); await s.done;
+  assert.deepEqual(s.bars.map(b => b.trim().split(' ')[0]), ['/', '/plan', '/plan'], s.bars.join('\n'));
+});
+
+test('the "/" menu with the arrows: the chosen command has a glyph in the first column; a short terminal shows a window and the real number hidden', async () => {
+  const { slashMenuView, drawSlashMenu, CONSOLE_COMMANDS } = await import('../src/console.ts');
+  const all = slashMenuView('/', 100, { selected: '/show', keys: true });
+  assert.deepEqual(all.commands, CONSOLE_COMMANDS, 'the arrows walk the commands in the order shown');
+  assert.match(all.lines[all.at]!, /^▸ \/show \[<artifact>\]/);
+  assert.equal(all.lines.filter(l => l.startsWith('▸')).length, 1);
+  assert.equal(all.lines.at(-1), '  ↑↓ choose · Enter or Tab insert · Esc close · keep typing to filter', 'the keys are said in words');
+  assert.match(slashMenuView('/', 100, { selected: '/show', charset: 'ascii', keys: true }).lines.join('\n'), /^> \/show.*\n[^]*Up\/Down choose - Enter or Tab insert - Esc close/m);
+  assert.equal(slashMenuView('/', 100, { selected: '/nope' }).at, -1, 'a choice that is no longer listed is no choice');
+  assert.equal(slashMenuView('/', 100).lines.join('\n'), (await import('../src/console.ts')).slashMenu('/', 100).join('\n'), 'without a choice it is the menu as before');
+  // under 24 rows: 8 commands around the choice, and how many are not shown
+  const short = slashMenuView('/', 100, { rows: 20, selected: '/quit' });
+  assert.equal(short.lines.filter(l => /^(▸| ) \//.test(l)).length, 8);
+  assert.match(short.lines.at(-1)!, new RegExp(`^  … ${CONSOLE_COMMANDS.length - 8} more$`));
+  assert.match(short.lines[short.at]!, /^▸ \/quit/);
+  assert.equal(short.commands.length, CONSOLE_COMMANDS.length, 'the arrows still walk every command');
+  assert.equal(slashMenuView('/s', 100, { rows: 20 }).lines.some(l => /more$/.test(l)), false, 'a short list is whole');
+  for (const code of ['en', 'fr', 'ja', 'ar']) await inLang(code, () => {
+    for (const cols of [40, 60, 80, 200]) for (const rows of [12, 30]) for (const l of slashMenuView('/', cols, { selected: '/upgrade', rows, keys: true }).lines) assert.ok(displayWidth(l) <= cols, `${code} ${cols}: "${l}"`);
+  });
+  // painting: the chosen line is bold on the selection background, the others muted; without colour the glyph alone says it
+  const view = slashMenuView('/s', 100, { selected: '/show' });
+  const painted = drawSlashMenu({ promptWidth: 12, line: '/s', cursor: 2, items: view.lines, caps: CAPS, selected: view.at });
+  assert.ok(painted.includes('\x1b[48;2;43;49;80m\x1b[1m▸ /show'), JSON.stringify(painted));
+  const bare = drawSlashMenu({ promptWidth: 12, line: '/s', cursor: 2, items: view.lines, caps: { ...CAPS, colorDepth: 0 }, selected: view.at });
+  assert.ok(!/\x1b\[[0-9;]*m/.test(bare) && bare.includes('▸ /show'), 'NO_COLOR: the glyph carries the choice');
+});
+
+test('the arrow keys of the "/" menu: they choose only while the menu was opened by typing; Enter and Tab insert and never run; Esc closes', async () => {
+  const { menuStart, menuKey, menuAfter, menuInsertion } = await import('../src/console.ts');
+  const list = ['/show', '/skills', '/status'];
+  // closed (an empty line, free text, a recalled history line): every key is readline's
+  for (const key of ['up', 'down', 'enter', 'tab', 'esc'] as const) assert.deepEqual(menuKey(menuStart(), key, list).action, { kind: 'pass' }, key);
+  // typing "/s" opens it; nothing is chosen yet
+  let st = menuAfter(menuStart(), '/s', true, list);
+  assert.deepEqual(st, { open: true, closed: false });
+  assert.deepEqual(menuKey(st, 'enter', list).action, { kind: 'pass' }, 'Enter with no choice sends the line as typed');
+  assert.deepEqual(menuKey(st, 'tab', list).action, { kind: 'pass' }, 'Tab with no choice is the completion');
+  assert.equal(menuKey(st, 'down', list).state.selected, '/show', 'down chooses the first');
+  assert.equal(menuKey(st, 'up', list).state.selected, '/status', 'up chooses the last');
+  st = menuKey(st, 'down', list).state; st = menuKey(st, 'down', list).state;
+  assert.equal(st.selected, '/skills');
+  assert.equal(menuKey(menuKey(st, 'down', list).state, 'down', list).state.selected, '/show', 'it wraps at the end');
+  // Enter / Tab on a choice: the command is inserted (with a space when it takes an argument), the menu closes, nothing runs
+  for (const key of ['enter', 'tab'] as const) {
+    const r = menuKey({ ...st, selected: '/show' }, key, list);
+    assert.deepEqual(r.action, { kind: 'insert', text: '/show ' }, key);
+    assert.deepEqual(r.state, { open: false, closed: true });
+    assert.deepEqual(menuKey(r.state, 'enter', list).action, { kind: 'pass' }, 'the second Enter is readline\'s: it sends the line');
+  }
+  assert.equal(menuInsertion('/status'), '/status'); assert.equal(menuInsertion('/run'), '/run '); assert.equal(menuInsertion('/approve'), '/approve');
+  // typing on: the choice follows while it is still listed, else it is dropped
+  assert.equal(menuAfter({ open: true, closed: false, selected: '/skills' }, '/sk', true, ['/skills']).selected, '/skills');
+  assert.equal(menuAfter({ open: true, closed: false, selected: '/skills' }, '/st', true, ['/status']).selected, undefined);
+  // Esc closes until the line is emptied; the arrows are the history again
+  const closed = menuKey(st, 'esc', list).state;
+  assert.deepEqual(closed, { open: false, closed: true });
+  assert.deepEqual(menuKey(menuAfter(closed, '/st', true, ['/status']), 'down', ['/status']).action, { kind: 'pass' });
+  assert.deepEqual(menuAfter(closed, '', true, []), menuStart(), 'an empty line resets it');
+  // a history move never opens it (a recalled /runs must not steal the arrows)
+  assert.deepEqual(menuAfter(menuStart(), '/runs', false, ['/runs']), { open: false, closed: false });
+  assert.deepEqual(menuKey(menuAfter(menuStart(), '/runs', false, ['/runs']), 'up', ['/runs']).action, { kind: 'pass' });
+  // an argument is being typed: no menu
+  assert.equal(menuAfter(menuStart(), '/show pl', true, []).open, false);
+});
+
+// ---- ADR-0020: approve by reading. The reader is a fake here (view-cli.test.ts and the PTY tests prove the real one). ----
+
+/** A reader that answers each opening from `results` (what was read, `p` pressed or not) and records what it opened. */
+function reader(results: Partial<ViewResult>[]) {
+  const opened: string[] = [];
+  const view = async (r: string, what: 'plan' | 'diff') => {
+    opened.push(`${what}:${r}`);
+    const x = results.shift() ?? {};
+    return { code: 0, result: { artifact: what === 'plan' ? 'plan' : 'diff-1', hash: 'f'.repeat(64), readToEnd: false, files: [0, 1] as [number, number], ...x } };
+  };
+  return { opened, view, canView: () => true };
+}
+
+test('/plan opens the reader and says what was read; p there opens the approval choice, whose default is Later; "Approve the plan" approves the whole hash', async () => {
+  const rd = reader([{ readToEnd: true, files: [1, 1], binding: HASH, next: 'approve' }]);
+  const asked: ChoiceModel[] = [];
+  const s = session(['/run x', '/plan', '/quit'], { view: rd.view, canView: rd.canView, approver: () => 'alice' },
+    { terminal: true, choose: picker([2]).choose, confirm: async (m) => { asked.push(m); return 1; } });
+  await s.done;
+  assert.deepEqual(rd.opened, [`plan:${RUN_B}`]);
+  assert.ok(s.out.includes('Opening the plan in the reader… q closes it.'), 'never silent while the reader starts');
+  assert.ok(s.out.some(l => /^✔ plan read to the end$/.test(l)), s.out.join('\n'));
+  assert.deepEqual(asked.map(m => [m.question, m.options, m.initial, m.cancel]), [['You read the plan to the end. Approve it?', ['Later', 'Approve the plan'], 0, 0]]);
+  assert.deepEqual(s.calls.filter(c => c.startsWith('approve')), [`approve:${RUN_B}:plan:${HASH}:alice (via taskquoin console)`]);
+});
+
+test('/approve before reading: one sentence and "Read" or "Later"; nothing approves; /show does not count as read to the end', async () => {
+  const rd = reader([{ readToEnd: false, files: [0, 1] }]);
+  let confirms = 0;
+  const s = session(['/run x', '/show plan', '/approve', '/quit'], { view: rd.view, canView: rd.canView, approver: () => 'alice' },
+    { terminal: true, choose: picker([2, 0, 1]).choose, confirm: async () => { confirms++; return 1; } });
+  await s.done;
+  assert.ok(s.out.some(l => l === 'To approve the plan, first read it to the end.'), s.out.join('\n'));
+  assert.deepEqual(rd.opened, [`plan:${RUN_B}`], 'Read opened the reader once; not to the end, then Later');
+  assert.equal(confirms, 0, 'the approval choice is never offered unread');
+  assert.deepEqual(s.calls.filter(c => c.startsWith('approve')), []);
+});
+
+test('/diff read to the end, then /approve commit: the code word typed with a lone Enter approves the whole hash; a burst, another word or a change refuse', async () => {
+  const TREE = 'c'.repeat(40);
+  const commit = (words: { text: string | undefined; alone: boolean }[], tree: () => string = () => TREE) => {
+    const rd = reader([{ readToEnd: true, files: [2, 2], binding: TREE }]);
+    return session(['/run x', '/diff', '/approve commit', '/quit'], { view: rd.view, canView: rd.canView, approver: () => 'alice',
+      pending: (r) => (r === RUN_B ? { gate: 'commit', binding: tree() } : undefined), artifacts: () => ['diff-1'] },
+      { terminal: true, choose: picker([2]).choose, askWord: async () => words.shift() ?? { text: undefined, alone: true } });
+  };
+  const ok = commit([{ text: codeWord(TREE), alone: true }]); await ok.done;
+  assert.ok(ok.out.some(l => l === `fingerprint cccccccccccc · word: ${codeWord(TREE)}`), ok.out.join('\n'));
+  assert.deepEqual(ok.calls.filter(c => c.startsWith('approve')), [`approve:${RUN_B}:commit:${TREE}:alice (via taskquoin console)`]);
+  const burst = commit([1, 2, 3].map(() => ({ text: codeWord(TREE), alone: false }))); await burst.done;
+  assert.deepEqual(burst.calls.filter(c => c.startsWith('approve')), [], 'a paste with its Enter never validates');
+  const other = commit([{ text: codeWord('d'.repeat(40)), alone: true }]); await other.done;
+  assert.deepEqual(other.calls.filter(c => c.startsWith('approve')), []);
+  let n = 0;
+  const moved = commit([{ text: codeWord(TREE), alone: true }], () => (++n > 3 ? 'e'.repeat(40) : TREE)); await moved.done;
+  assert.deepEqual(moved.calls.filter(c => c.startsWith('approve')), [], 'the tree changed after the word: refused');
+  assert.ok(moved.out.some(l => /The code changed since you read it/.test(l)), moved.out.join('\n'));
+});
+
+test('where the reader cannot open (a script, plain mode, a small terminal): /plan prints the plain text with a line that says so; /approve keeps the typed fingerprint', async () => {
+  const s = session(['/run x', '/plan', '/approve', HASH.slice(0, 12), '/quit'], { approver: () => 'alice', artifacts: () => ['plan'] });
+  await s.done;
+  assert.ok(s.out.includes('Showing plan as plain text: the reader needs a terminal of at least 40 × 12.'), s.out.join('\n'));
+  assert.deepEqual(s.calls, ['run:x', `show:${RUN_B}:plan`, `approve:${RUN_B}:plan:${HASH.slice(0, 12)}:alice (via taskquoin console)`]);
 });

@@ -409,8 +409,7 @@ zatwierdzeniem (ponowna próba, inny proces, skompromitowane narzędzie), hash p
 To także jest zapisywane w commicie, więc każdy może później sprawdzić, co zatwierdziła dana osoba.
 
 > [!NOTE]
-> `--expect` nie jest hasłem. To dowód, że obejrzałeś artefakt, na którym system zaraz zadziała: kopiujesz go
-> z `status` po przeczytaniu. W [konsoli](../getting-started/console.md) przepisujesz go, aby potwierdzić.
+> W terminalu polecenie `taskquoin approve` otwiera dokument oczekujący na zatwierdzenie. Przeczytaj cały plan i wybierz jego zatwierdzenie. Aby zatwierdzić commit, przeczytaj każdy plik w diffie i wpisz wyświetlone słowo.
 
 Zatwierdź:
 
@@ -608,7 +607,7 @@ $ taskquoin dashboard
 
 Naciśnij `d`, aby przeczytać diff: `/` szuka, `n` i `N` przeskakują między trafieniami, a plik liczy się jako przeczytany, gdy dojdziesz do jego końca.
 
-Naciśnij `p`, aby otworzyć centrum zatwierdzania. Żaden klawisz sam nie zatwierdza: wpisujesz swoje imię, a potem ponownie wpisujesz 12 znaków hasha. Zakończ klawiszem `q`; zatwierdzony przebieg trwa dalej. [Przewodnik po Dashboardzie (po angielsku)](../guides/dashboard.md).
+[Przewodnik po Dashboardzie (po angielsku)](../guides/dashboard.md).
 
 Naciśnij `s`, aby zobaczyć zespół przy pracy: Archi (plan), Bino (kod, z bieżącym plikiem i jego `+/−`) i Pipo (krytyka), rzeczywisty krok runu i dziennik. Konsola (`taskquoin`) pokazuje ten sam zespół pod runem, gdy pracuje.
 

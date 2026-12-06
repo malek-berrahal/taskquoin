@@ -58,10 +58,12 @@ Consequences you will notice:
   `./gradlew`) download their distribution under HOME over the network, so they do not work as such: they run only
   offline, with the distribution and the caches inside the repository (`MAVEN_USER_HOME` or `GRADLE_USER_HOME` set in
   `verify.command` to a folder listed in `verify.inherit`).
-  To check before a run: `taskquoin doctor` for the agents, then run your `verify.command` by hand from a shell with
-  an empty HOME, for example `env -i PATH="$PATH" HOME=/nonexistent sh -c '<your command>'`. This is only an
-  approximation of the clean room (no mount namespace, no network cut): if it says `not found` there, Verify cannot
-  run it either, but a pass there does not prove Verify will.
+  To check before a run: `taskquoin doctor` for the agents, then `taskquoin doctor --tests` for the tests. It runs
+  `verify.command` once in this very clean room, on your working tree, with no agent, and prints the real exit code,
+  the duration, the counts and the first error lines. It is the same clean room: what fails there fails in Verify.
+  On a failure it reminds you that the clean room has no network and no local database, shows where
+  `verify.command` is set, and for PHP suggests one suite from `phpunit.xml(.dist)`
+  ([reference](../reference/cli.md#doctor---tests)).
 - **A command that cannot run is not red tests.** Any exit code of 126 or more (126 not executable, 127 `not found`,
   134 or 139 for a crash, 255 for a runner that gave up), a kill other than the timeout, or a sandbox that did not
   start make the run unrunnable. Verify stops once with `needs-human` and the reason
