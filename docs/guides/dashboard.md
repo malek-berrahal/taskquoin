@@ -98,6 +98,8 @@ Upper case equals lower case, except `G`.
 | `v` | open the Verify viewer |
 | `p` | open the approval center for the selected run's waiting gate; with none waiting, focus Approvals (`none waiting`) |
 | `s` | the squad's office for the selected run, and back to the panels |
+| `1` `2` `3` | the view of one agent: Archi, Bino, Pipo (extra judges use the remaining digits through 9) |
+| `Enter` | in the Agents panel: the view of the agent under the cursor `▸` |
 | `?` | help |
 | `q` | quit |
 | `Tab` | next panel (Pipeline, Approvals, Runs, Agents, Events) |
@@ -108,7 +110,8 @@ Upper case equals lower case, except `G`.
 | `Esc` | close help, clear a notice, then leave the squad's office |
 
 `Ctrl-C` quits like `q` (it closes help first when help is open). Arrow keys, `Home` and `End` move like `j k g G`. A
-paste does nothing here. **No key approves.**
+paste does nothing here, and a digit or `Enter` acts only when pressed alone (a pasted hash never opens a screen).
+**No key approves.**
 
 ## The squad's office
 
@@ -129,6 +132,45 @@ nothing.
 
 It needs 80 × 32 for the mascots; from 80 × 21 it shows the cards without pixel art (also in 16 colours or ASCII), and
 below that a plain list (state, step, last events).
+
+## The view of one agent
+
+`1`, `2` or `3` (or `Enter` on an agent of the Agents panel) shows what one agent did in the selected run, full screen:
+its turns, and during each turn its gestures and its messages, as `taskquoin run` recorded them in the run's activity
+journal (see [Security](security.md#the-agents-activity-journal)).
+
+```
+ ●●● Taskquoin │ Archi · Planner · claude │ run 9d78cb │ ◉ at work · 1 min 4 s
+Agents                     │ 20:47:51  ◉ starts its turn (claude)
+▸ 1 ◉ Archi  at work       │ 20:47:52  reads composer.json
+  2 · Bino  waiting        │ 20:47:55  reads config/packages/doctrine.yaml
+  3 · Pipo  waiting        │ 20:48:20  searches “Dockerfile”
+                           │ 20:48:41  wrote:
+draft in progress — what   │   PLAN
+you will approve is the    │   - Goal: add a Dockerfile for PHP 8.3
+final text, with its       │
+fingerprint                │
+ 1 2 3 agent  Tab next agent  j k scroll  f follow the end  ? help  0 q Esc main view   ◉ following the end
+```
+
+- A gesture is a tool and its target: `reads composer.json`, `runs npm test`, `searches “Dockerfile”`, `writes
+  src/sum.ts`, and `— failed or refused` when the runtime said so. A tool's result (a file's content, a command's
+  output) is never shown, nor the instructions Taskquoin gave the agent.
+- A message is shown whole once the agent finished writing it. It is a **draft**: what you approve is the final
+  artifact, with its fingerprint, read from the control store (`d`, `taskquoin show`).
+- Each agent's state is a glyph and a word: `◉ at work`, `· waiting`, `✔ done`, `✖ failed`; a running agent whose
+  process is not known alive is `? not running?`.
+- Keys: `1` `2` `3` another agent, `Tab` / `Shift+Tab` the next or previous one, including agents beyond 9, `j` `k` `g` `G` `PgUp` `PgDn` scroll,
+  `f` follows the end (on when the view opens; scrolling up stops it), `0`, `q` or `Esc` back to the panels (`q` does
+  not quit here), `?` help, `Ctrl-C` quits. **No key acts on the run.**
+- Below 70 columns the agents' column goes: the header identifies the selected agent. The draft notice stays visible above the activity.
+
+From another terminal, run `taskquoin view --agent 2` to follow the second agent of the active run. Add a run ID
+after `view` to choose a run explicitly, or use the agent's configuration name in place of its number.
+In this standalone view, `q` returns to the terminal.
+
+The view is read-only like the rest of the Dashboard and refreshes with the same 500 ms poll. In the console, the same
+work appears under the run's step lines ([The agents' work, live](../getting-started/console.md#the-agents-work-live)).
 
 ## The diff and artifact viewer
 

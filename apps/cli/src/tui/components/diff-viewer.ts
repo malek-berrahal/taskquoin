@@ -191,7 +191,7 @@ function cutLine(text: string, width: number, caps: Caps): string {
 }
 
 /** `text` as rows of at most `width` columns (wrapping): a marker is never split across rows. */
-function wrapRows(text: string, width: number): string[] {
+export function wrapRows(text: string, width: number): string[] {
   if (width <= 0) return [''];
   const rows: string[] = [];
   let row = '', w = 0;

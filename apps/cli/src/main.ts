@@ -20,7 +20,7 @@ import { codexSandboxFor } from '@taskquoin/runtime-codex';
 import { ClaudeMemMemory } from '@taskquoin/memory-claude-mem';
 import { GitWorkspace } from '@taskquoin/git';
 import { liveSquad } from './squad-live.ts';
-import { cmdApprove, cmdResume, resolveRun, cmdRun, requestFrom, cmdShow, cmdStatus, configDigest, EDITOR_EXCLUDES, plainFailure, runtimeName, type CliContext } from './workflow-cli.ts';
+import { cmdApprove, cmdResume, resolveRun, cmdRun, requestFrom, cmdShow, cmdStatus, configDigest, EDITOR_EXCLUDES, isActivity, plainFailure, printerOf, runtimeName, type CliContext } from './workflow-cli.ts';
 import { jsonOut, n as nz, nLog } from './tui/neutral.ts';
 import { animateLogo, completeCommand, consoleSurface, drawBelow, lineReader, menuAfter, menuKey, menuStart, paintMenu, runConsole, slashMenuView, squadOf, withTerminalReleased, type ConsoleCommands, type ConsoleIO, type ConsoleStart, type SquadMember } from './console.ts';
 import { askChoice, nodeChoiceIO } from './choice-prompt.ts';
@@ -34,11 +34,11 @@ import { layoutOf } from './layout.ts';
 import { detectCaps, type Caps } from './tui/caps.ts';
 import { nodeTty } from './tui/screen.ts';
 import { runDashboard } from './dashboard.ts';
-import type { DashStatic } from './dashboard-data.ts';
+import { squadOrder, type DashStatic } from './dashboard-data.ts';
 import { fileURLToPath } from 'node:url';
 import { homeMode, LOGO_ROWS, renderHome, type HomeModel } from './tui/components/home.ts';
 import { shownRun } from './tui/view.ts';
-import { timelineLine } from './tui/components/timeline.ts';
+import { lineBatcher } from './tui/components/agent-activity.ts';
 import { en, english, ENGLISH_ONLY, loadPreferences, resolveLanguage, setLanguage, t, tn, translate, type ParamNames, type Params } from './i18n/index.ts';
 import { alignColumns, padEndDisplay } from './i18n/width.ts';
 import { createInterface } from 'node:readline';
@@ -465,7 +465,7 @@ export function help(): string {
   const col: [string, string][] = [
     ['  init', t('cli.help.init')], ['  doctor [--details]', t('cli.help.doctor')], ['  "<request>"', t('cli.help.request')], ['  check <agent> [--json]', t('cli.help.check')], ['  version', t('cli.help.version')],
     ['  upgrade [auto|path|install] [--offline]', t('cli.help.upgrade')], ['  console', t('cli.help.console')], ['  run "<request>"', t('cli.help.run')], ['  status [<run>] [--json]', t('cli.help.status')],
-    ['  dashboard [<run>]', t('cli.help.dashboard')], ['  view [<run>] [plan|diff]', t('cli.help.view')], ['  approve [<run>]', t('cli.help.approveReading')], ['  show <run>', t('cli.help.showList')], ['  show <run> <artifact>', t('cli.help.showOne')], ['  resume <run>', t('cli.help.resume')],
+    ['  dashboard [<run>]', t('cli.help.dashboard')], ['  view [<run>] --agent <n|name>', t('agentView.cliHelp')], ['  view [<run>] [plan|diff]', t('cli.help.view')], ['  approve [<run>]', t('cli.help.approveReading')], ['  show <run>', t('cli.help.showList')], ['  show <run> <artifact>', t('cli.help.showOne')], ['  resume <run>', t('cli.help.resume')],
     ['  skills list', t('cli.help.skillsList')], ['  skills audit <dir>', t('cli.help.skillsAudit')],
     ['  connect opencode [--remove]', t('cli.help.connect')], ['  setup [--remove]', t('cli.help.setup2')], ['  uninstall [--purge-state]', t('cli.help.uninstall')],
   ];
@@ -550,7 +550,13 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
       agents: Object.fromEntries(squadIds.map(id => [id, { runtime: c.cfg.agents[id].runtime, ...(c.cfg.agents[id].model ? { model: c.cfg.agents[id].model } : {}) }])) },
     branch: (runId) => loadRunState<RunState>(c.store, runId)?.branch, history: (runId) => readEvents(c.store, runId).events });
   const shortRun = (r: string): string => r.split('-').at(-1) || r;
-  c.onEvent = (e) => { team.event(e as Record<string, unknown>); const line = timelineLine(e, c.caps!); if (line !== undefined) out(line); };
+  // Under each step line, the agents' gestures as they come (wave 3a). The squad block is redrawn around every write:
+  // a burst of gestures is written at most once per 100 ms; a step line goes out at once, after what was waiting.
+  const liveLines = lineBatcher((lines) => { process.stdout.write(lines.join('\n') + '\n'); });
+  c.onEvent = (e) => {
+    team.event(e as Record<string, unknown>);
+    liveLines.push(printerOf(c).lines(e, { ...c.caps!, columns: process.stdout.columns || c.caps!.columns }), !isActivity(e));
+  };
   // The menu and the colours of the error lines follow the caps (AC-2): nothing drawn with TERM=dumb, in a pipe or plain mode.
   const surface = consoleSurface(c.caps!, !!process.stderr.isTTY);
   // readline's own line editing moves the cursor (CSI G/J): only where the caps allow cursor control (AC-2, PTY test).
@@ -756,7 +762,7 @@ export const SELF = fileURLToPath(import.meta.url);
  * `taskquoin dashboard [<run>]`: a live, read-only screen over the control store. Order: repository, config, the store
  * opened read-only, the run, THEN the terminal refusal (no probe for a message), then the squad as the banner shows it.
  */
-async function cmdDashboard(runId: string | undefined): Promise<number> {
+async function cmdDashboard(runId: string | undefined, agent?: string): Promise<number> {
   const h = await host(); const root = requireRepo(h); const cfg = loadConfig(root);
   let store: RepoStore | undefined;
   try { store = openRepoStoreReadOnly(root); } catch { store = undefined; }
@@ -780,6 +786,16 @@ async function cmdDashboard(runId: string | undefined): Promise<number> {
     ...(branch ? { branch: nz(branch) } : {}), ...(porcelain === undefined ? {} : { clean: porcelain.trim() === '' }),
     acceptedRisks: loadRiskAcceptances(store).filter(r => r.expires >= today).map(r => nz(r.capability)), squad,
     runtimeVersions: Object.fromEntries(Object.entries(h.runtimes).flatMap(([k, v]) => (v?.version ? [[k, nz(v.version)]] : []))), checkedAt: new Date().toISOString() };
+  if (agent !== undefined) {
+    const ids = squadOrder(fixed);
+    const index = /^[1-9]\d*$/.test(agent) ? Number(agent) - 1 : ids.indexOf(agent);
+    if (index < 0 || index >= ids.length) {
+      err(t('agentView.unknown', { agent: nz(agent) }));
+      return 2;
+    }
+    return runDashboard({ tty: nodeTty(process.stdin, process.stdout), signals: process, caps: (size) => capsOf(size),
+      store, fixed, ...(runId !== undefined ? { runId } : {}), initialAgent: index, err });
+  }
   // approving hands the typed hash to `taskquoin approve` (this file) in its own process; runDashboard says, once the
   // terminal is back, which such process still runs and where its output is
   const approver = gitUserName();
@@ -901,10 +917,15 @@ async function main(): Promise<number> {
   try {
     parsed = parseArgs({ allowPositionals: true, options: { json: { type: 'boolean' }, 'purge-state': { type: 'boolean' },
       reason: { type: 'string' }, expires: { type: 'string' }, as: { type: 'string' }, help: { type: 'boolean', short: 'h' },
-      source: { type: 'string' }, 'accept-findings': { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, expect: { type: 'string' }, remove: { type: 'boolean' }, offline: { type: 'boolean' }, details: { type: 'boolean' }, 'result-fd': { type: 'string' } } });
+      source: { type: 'string' }, 'accept-findings': { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, expect: { type: 'string' }, remove: { type: 'boolean' }, offline: { type: 'boolean' }, details: { type: 'boolean' }, agent: { type: 'string' }, 'result-fd': { type: 'string' } } });
   } catch (e) { err(`taskquoin: ${nz((e as Error).message)}\n${help()}`); return 2; } // i18n-ok: node's parseArgs message (usage errors exit 2, Codex R4)
   const { positionals, values } = parsed;
   if (values.help) { out(help()); return 0; }
+  if (values.agent !== undefined) {
+    const [command, selectedRun, extra] = positionals;
+    if (command !== 'view' || extra !== undefined) { err(t('agentView.usage')); return 2; }
+    return cmdDashboard(selectedRun, values.agent);
+  }
   // First launch in a terminal: put `taskquoin` on the PATH by itself (owner's request), unless removed or disabled.
   if (LAYOUT.launcher && process.stdin.isTTY && process.stdout.isTTY && !process.env.TASKQUOIN_NO_SETUP && positionals[0] !== 'setup') {
     try { const r = installShortcut(shortcutEnv(LAYOUT.launcher), { auto: true }); if (r.status === 'installed') err(`✔ ${r.message}`); } catch { /* never blocks a command */ }

@@ -7,6 +7,10 @@
 - Open the plan or latest diff in the console with `/plan` or `/diff`, or from the CLI with
   `taskquoin view [<run>] [plan|diff]`. Supporting review documents are available in the viewer.
 
+- **The agents' work, live**: under each step line, the console and `taskquoin run` show what the agent does during its turn, as its runtime streams it — gestures (`Archi › reads composer.json`, `runs npm test — failed or refused`) and its messages, under a draft notice (what you approve is the final text, with its fingerprint), then a line of real counts. Never a tool's result, never Taskquoin's instructions; every path, command and message goes through the neutraliser at the source. Below 70 columns gestures are grouped; at most one write every 100 ms; lines are only appended, so it works with `TERM=dumb` and in a pipe (messages printed whole there). Claude Code, Codex and OpenCode streams are read line by line as they arrive; the measured command lines are unchanged.
+- **The view of one agent in the Dashboard**: `1` `2` `3` (Archi, Bino, Pipo; an extra judge takes the next digit) or `Enter` on the Agents panel show one agent's turns, gestures and messages full screen; `Tab` the next agent, `f` follows the end, `0` / `q` / `Esc` back to the panels. Read-only.
+- **The run's activity journal** `runs/<run-id>/activity.jsonl` in the control store (mode `0600`, never in the repository): the gestures and messages, neutralised, capped at 2 MiB per run (16 000 characters per message); a full journal never stops a run. What it stores and never stores: `docs/guides/security.md`.
+
 ### Changed
 
 - Terminal approvals require reading the complete plan or diff in the viewer. Choose **Approve the plan** at the

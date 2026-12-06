@@ -9,7 +9,7 @@
 import { t } from '../i18n/index.ts';
 import type { Caps } from './caps.ts';
 
-export type Page = 'main' | 'squad' | 'viewer' | 'reader' | 'center' | 'console';
+export type Page = 'main' | 'squad' | 'viewer' | 'reader' | 'center' | 'console' | 'agent';
 export interface KeyEntry {
   keys: string;
   /** The same key where the terminal has no UTF-8 (arrows). */
@@ -41,6 +41,8 @@ export const KEYMAP: Record<Page, readonly KeyEntry[]> = {
     { keys: 'g G', label: () => t('dashboard.help.ends') },
     { keys: 'PgUp PgDn', label: () => t('dashboard.help.page') },
     { keys: 'Esc', label: () => t('dashboard.help.close') },
+    // wave 3a: the view of one agent (read-only); Enter on the Agents panel too, said by the footer there (help fits 40 × 12)
+    { keys: '1 2 3', label: () => t('agentView.key.open') },
   ],
   /** The squad's office (`s`): no cursor there, so no movement key; a panel key goes back to that panel. */
   squad: [
@@ -69,6 +71,18 @@ export const KEYMAP: Record<Page, readonly KeyEntry[]> = {
     { keys: 'p', label: () => t('dashboard.frame.key.approvals'), bar: { order: 5, label: () => t('dashboard.viewer.key.approval') } },
     { keys: '?', label: help, bar: { order: 6 } },
     { keys: 'q Esc', label: () => t('dashboard.help.back'), bar: { order: 7, label: () => t('dashboard.viewer.key.back') } },
+  ],
+  /** The view of one agent (wave 3a): read-only — no key acts on the run. An extra judge takes the next digit. */
+  agent: [
+    { keys: '1 2 3', label: () => t('agentView.key.agent'), bar: { order: 1 } },
+    { keys: 'Tab', label: () => t('agentView.key.next'), bar: { order: 2 } },
+    { keys: 'Shift+Tab', label: () => t('dashboard.help.prev') },
+    { keys: 'j k', label: () => t('dashboard.help.move'), bar: { order: 3, label: () => t('agentView.key.scroll') } },
+    { keys: 'g G', label: () => t('dashboard.help.ends') },
+    { keys: 'PgUp PgDn', label: () => t('dashboard.help.page') },
+    { keys: 'f', label: () => t('agentView.key.follow'), bar: { order: 4 } },
+    { keys: '?', label: help, bar: { order: 5 } },
+    { keys: '0 q Esc', label: () => t('agentView.key.main'), bar: { order: 6 } },
   ],
   /** The reader opened by `/plan`, `/diff` and `taskquoin view` (its own process): the viewer's keys without the dashboard's `d` and `v`; `p` closes it and opens the approval form. */
   reader: [

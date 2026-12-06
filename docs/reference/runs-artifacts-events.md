@@ -163,7 +163,8 @@ An example, from a completed demo run (shortened):
 ```
 
 Because the log holds no prompts or output, you can share it safely; the artifacts, which do hold them, stay in the
-control store.
+control store. What the agents do during a turn (their gestures and messages) is not in this log: it goes to
+`activity.jsonl`, next to it. Keep the activity journal private.
 
 ### The commit
 
@@ -229,6 +230,7 @@ you, not writable by group or others, and not inside the repository; otherwise i
 |---|---|
 | `runs/<id>/state.json` | The run's state, rewritten atomically (temp file and rename, mode `0600`) at every step. Fields below. |
 | `runs/<id>/events.jsonl` | The audit trail described above. |
+| `runs/<id>/activity.jsonl` | The agents' live activity (`agent.gesture`: `agent`, `runtime`, `tool`, `name`, `target`, `ok`, `followUp`, `marked`; `agent.message`: `agent`, `runtime`, `text`, `cut`, `marked`), neutralised, never a tool's result; mode `0600`, capped at 2 MiB (then one `activity.capped` line). Read by the Dashboard's agent view. See [Security](../guides/security.md#the-agents-activity-journal). |
 | `runs/<id>/lock` | The PID of the process working on the run, so two commands cannot change the same run at once. A lock left by a dead process is taken over. |
 | `artifacts/<sha256>` | An artifact, read-only (`0400`). |
 | `artifacts/<sha256>.meta.json` | `mediaType`, `producer`, `size`, `createdAt`. |

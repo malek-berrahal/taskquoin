@@ -15,7 +15,7 @@ import { advance, approve, interrupt, newRun, pendingApproval, projectRun, resum
 import { inheritGlobs, keyEnvName, testCommand, workflowOf, type TaskquoinConfig } from '@taskquoin/config';
 import { ApiExecutor } from '@taskquoin/runtime-api';
 import type { HostReport } from '@taskquoin/host-probe';
-import { appendEvent, ensureTrustedDir, getArtifact, listRuns, loadRunState, putArtifact, readEvents, saveRunState, stateBase, type RepoStore } from '@taskquoin/store-fs';
+import { appendActivity, appendEvent, ensureTrustedDir, getArtifact, listRuns, loadRunState, putArtifact, readEvents, saveRunState, stateBase, type RepoStore } from '@taskquoin/store-fs';
 import { ClaudeExecutor } from '@taskquoin/runtime-claude';
 import { CodexExecutor } from '@taskquoin/runtime-codex';
 import { OpenCodeExecutor, userOpenCodeDirs } from '@taskquoin/runtime-opencode';
@@ -27,7 +27,8 @@ import { alignColumns, displayWidth, padEndDisplay } from './i18n/width.ts';
 import { LANGUAGES } from './i18n/languages.ts';
 import { jsonOut, n, nBlock, nCut, nLog } from './tui/neutral.ts';
 import type { Caps } from './tui/caps.ts';
-import { renderTimeline, timelineLine } from './tui/components/timeline.ts';
+import { renderTimeline } from './tui/components/timeline.ts';
+import { activityPrinter, type ActivityPrinter } from './tui/components/agent-activity.ts';
 import { resolveAgentSkills, skillsBlock } from './skills-cli.ts';
 import { matchGlob, SECRET_READ_GLOBS, selectInheritedRoots, TEST_HARNESS_GLOBS, TEST_PATH_GLOBS } from '@taskquoin/rules';
 /** Never sent to any judge (multi-LLM A3): the same names Taskquoin masks and denies elsewhere. */
@@ -50,6 +51,18 @@ export interface CliContext { cfg: TaskquoinConfig; h: HostReport; root: string;
 
 const PLAIN: Caps = { interactive: false, cursor: false, colorDepth: 0, charset: 'utf8', theme: 'dark', motion: false, plain: true, columns: 80, rows: 24 };
 const capsOf = (c: CliContext): Caps => c.caps ?? PLAIN;
+/** The live events of an agent's turn (wave 3a): shown as they come, recorded in the activity journal. */
+export const isActivity = (e: { type?: unknown }): boolean => e.type === 'agent.gesture' || e.type === 'agent.message';
+const printers = new WeakMap<CliContext, ActivityPrinter>();
+/**
+ * One printer per command: the step lines and, under them, the agents' gestures. Where no other view can show a
+ * message whole (a pipe, TERM=dumb) it is printed whole once complete; in a terminal one line says it was written.
+ */
+export function printerOf(c: CliContext): ActivityPrinter {
+  let p = printers.get(c);
+  if (!p) { p = activityPrinter({ messages: capsOf(c).cursor ? 'summary' : 'full' }); printers.set(c, p); }
+  return p;
+}
 
 export const configDigest = (root: string) => 'sha256:' + createHash('sha256').update(readFileSync(join(root, 'taskquoin.yaml'))).digest('hex');
 
@@ -297,9 +310,12 @@ function deps(c: CliContext, state: RunState, git: GitWorkspace): WorkflowDeps {
     artifacts: { put: (name, text) => putArtifact(c.store, Buffer.from(text), { mediaType: 'text/plain', producer: name }).sha256, get: (h) => getArtifact(c.store, h).toString('utf8') },
     save: (s) => saveRunState(c.store, s.runId, s),
     event: (e) => {
-      appendEvent(c.store, state.runId, e);
+      // The agents' live activity (gestures, whole messages) goes to its own capped journal, never to events.jsonl
+      // (metadata only); a journal that cannot be written never stops the run.
+      if (isActivity(e)) { try { appendActivity(c.store, state.runId, e); } catch { /* the live view is best effort */ } }
+      else appendEvent(c.store, state.runId, e);
       const seen = { ts: new Date().toISOString(), ...e };
-      if (c.onEvent) c.onEvent(seen); else { const line = timelineLine(seen, capsOf(c)); if (line !== undefined) c.out(line); }
+      if (c.onEvent) c.onEvent(seen); else for (const line of printerOf(c).lines(seen, capsOf(c))) c.out(line);
     },
     verify: async (tree, roots) => {
       const no = verifyNotRun;

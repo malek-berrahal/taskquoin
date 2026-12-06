@@ -10,6 +10,8 @@
  *  - ≤ 2 reworks then needs-human; gate refusal; runtime failure; adapter exceptions ⇒ `interrupted` (resumable, N7);
  *  - memory recall/record, never blocking; events carry no prompt/output; a gate-refused agent never logs agent.started;
  *  - the run's prose language is saved in the state: a resumed run still sends it to plan, challenge and review.
+ *  - live (wave 3a): an executor's gestures and whole messages become `agent.gesture` / `agent.message` engine events
+ *    with the run, the agent and its runtime, between `agent.started` and `agent.finished`.
  * DOES NOT PROVE: real model behaviour (pilot) or git adapter correctness (adapters/git tests).
  */
 import { test } from 'node:test';
@@ -17,6 +19,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { advance, approve, interrupt, MAX_ATTEMPTS, MAX_ATTEMPTS_NO_COMMANDS, MAX_REVIEW_REWORKS, newRun, pendingApproval, resume, type RunState, type WorkflowDeps } from '../src/workflow/feature-governed.ts';
 import { parseVerdict } from '../src/workflow/prompts.ts';
+import { gestureOf, messageOf } from '../src/lib/agent-progress.ts';
 import type { RunRequest, RunResult, RuntimeExecutor } from '../src/ports/runtime-executor.ts';
 import type { MemoryPort } from '../src/ports/memory.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -230,6 +233,25 @@ test('every save bumps the revision; events carry no prompt/output', async () =>
   const revs = h.saved.map(x => (JSON.parse(x) as RunState).revision);
   assert.deepEqual(revs, [...revs].sort((a, b) => a - b)); assert.ok(revs.at(-1)! > revs[0]);
   assert.ok(h.events.every(e => !('task' in e) && !('terminalMessage' in e)));
+});
+
+test('live (wave 3a): what an agent does during its turn reaches the engine events, between its start and its end', async () => {
+  const h = harness({ claude: ['PLAN'], codex: ['VERDICT: APPROVE'], verify: [] });
+  const scripted = h.claude.run.bind(h.claude);
+  h.claude.run = async (req) => {
+    req.onProgress?.(gestureOf('read', 'Read', 'composer\u001b[2J.json'));
+    req.onProgress?.(gestureOf('run', 'Bash', 'npm test', { ok: false, followUp: true }));
+    req.onProgress?.(messageOf('PLAN\n- Goal'));
+    return scripted(req);
+  };
+  await advance(newRun('run-live', 'x'), h.deps);
+  const planner = h.events.filter((e) => (e as { agent?: string }).agent === 'planner').map(e => e as Record<string, unknown>);
+  assert.deepEqual(planner.map(e => e.type), ['agent.started', 'agent.gesture', 'agent.gesture', 'agent.message', 'agent.finished']);
+  assert.deepEqual(planner[1], { type: 'agent.gesture', runId: 'run-live', agent: 'planner', runtime: 'claude', marked: 1, tool: 'read', name: 'Read', target: 'composer‹ESC›[2J.json', ok: null });
+  assert.deepEqual(planner[2], { type: 'agent.gesture', runId: 'run-live', agent: 'planner', runtime: 'claude', marked: 0, tool: 'run', name: 'Bash', target: 'npm test', ok: false, followUp: true });
+  assert.deepEqual(planner[3], { type: 'agent.message', runId: 'run-live', agent: 'planner', runtime: 'claude', marked: 0, text: 'PLAN\n- Goal' });
+  assert.ok(h.claude.calls.every(c => typeof c.onProgress === 'function'), 'every turn is given the live callback');
+  assert.ok(h.codex.calls.every(c => typeof c.onProgress === 'function'));
 });
 
 test('memory: recall feeds the planner as untrusted context; record after commit; never blocks', async () => {

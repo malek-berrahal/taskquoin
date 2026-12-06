@@ -128,6 +128,37 @@ colours, ASCII or `TASKQUOIN_PLAIN=1` text faces (`[O-O] tac tac`); with `TERM=d
 the console keeps its plain lines. `TASKQUOIN_NO_ANIMATION=1` keeps every frame still, and `NO_COLOR` removes the
 colours (and with them the pixel art).
 
+### The agents' work, live
+
+Under each step line, the console shows what the agent does during its turn, indented and dimmed, as it happens:
+
+```
+  ◉ 20:47:51  started: planner · claude
+     Archi › reads composer.json
+     Archi › reads config/packages/doctrine.yaml
+     Archi › searches “Dockerfile”
+     Archi › runs npm test — failed or refused
+     Archi › writes a message (draft) · 12 lines
+     draft in progress — what you will approve is the final text, with its fingerprint
+  ✔ 20:49:12  finished: planner · claude  1 min 21 s
+     Archi · 14 files read · 1 command run · 1 search · 1 message · 1 failed or refused
+```
+
+- A gesture is a tool and its target, never its result: no file content, no command output, no instruction Taskquoin
+  gave the agent. Every path, command and message goes through the neutraliser first (`‹ESC›`, `‹U+202E›`…).
+- The last line of a turn gives real counts: distinct files read, commands, searches, messages, failures.
+- A message is a **draft**: what you approve is the final artifact and its fingerprint (`/show plan`). In a terminal the
+  console says that a message was written and how long it is; the Dashboard's agent view (`/dashboard`, then `1` `2`
+  `3`) shows it whole.
+- Below 70 columns, one summary at the end of each turn replaces the individual gesture lines.
+- Lines are only appended, at most one write every 100 ms: it works with `TERM=dumb` and in a pipe. There, and with
+  `TASKQUOIN_PLAIN=1`, each message is printed whole once complete, under the draft notice.
+
+`taskquoin run`, `approve` and `resume` print the same lines outside the console. The agents' gestures and messages
+are also kept in the run's activity journal, outside your repository, so the Dashboard (another process) can show
+them ([what is stored](../guides/security.md#the-agents-activity-journal)). The letter-by-letter text of Claude
+Code is not shown: it would change the measured command line.
+
 ## The commands
 
 You can also type a line as you would outside the console: `taskquoin show <run> plan` runs `/show plan` on that run

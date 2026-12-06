@@ -15,6 +15,7 @@ import { gateSignals } from './gate-signals.ts';
 import { PROTECTED_WRITE_GLOBS, TEST_HARNESS_GLOBS, TEST_PATH_GLOBS, matchGlob } from '@taskquoin/rules';
 import type { GateResult } from '../use-cases/prepare-run.ts';
 import type { AgentSpec, RunResult, RuntimeExecutor } from '../ports/runtime-executor.ts';
+import type { AgentProgress } from '../lib/agent-progress.ts';
 import type { MemoryPort, MemoryRecall } from '../ports/memory.ts';
 import { challengeTask, implementTask, MAX_REVIEW_DIFF, memoryContextBlock, parseVerdict, planTask, reviewTask, strictVerdict } from './prompts.ts';
 
@@ -189,7 +190,13 @@ export async function advance(input: RunState, d: WorkflowDeps): Promise<RunStat
     for (const r of g.acceptedRisks) d.event({ type: 'risk.accepted', runId: s.runId, agent: role, capability: r.capability, approvedBy: r.approvedBy, expires: r.expires });
     const { spec, executor } = d.agents[role];
     d.event({ type: 'agent.started', runId: s.runId, agent: role, runtime: executor.runtime, label: labelOf(role) });
-    const r = await executor.run({ agent: spec, task, cwd: d.run.cwd, env: d.run.env, timeoutMs: d.run.timeoutMs, maxOutputBytes: d.run.maxOutputBytes, ticket: g.ticket, ...(frozenPaths?.length ? { frozenPaths } : {}) });
+    // Live (wave 3a): the agent's gestures and whole messages, neutralised by the adapter, as engine events of their own.
+    const onProgress = (p: AgentProgress): void => {
+      const base = { runId: s.runId, agent: role, runtime: executor.runtime, marked: p.marked };
+      if (p.kind === 'gesture') d.event({ type: 'agent.gesture', ...base, tool: p.tool, name: p.name, ...(p.target !== undefined ? { target: p.target } : {}), ok: p.ok ?? null, ...(p.followUp ? { followUp: true } : {}) });
+      else d.event({ type: 'agent.message', ...base, text: p.text, ...(p.cut ? { cut: true } : {}) });
+    };
+    const r = await executor.run({ agent: spec, task, cwd: d.run.cwd, env: d.run.env, timeoutMs: d.run.timeoutMs, maxOutputBytes: d.run.maxOutputBytes, ticket: g.ticket, ...(frozenPaths?.length ? { frozenPaths } : {}), onProgress });
     d.event({ type: 'agent.finished', runId: s.runId, agent: role, runtime: r.runtime, label: labelOf(role), status: r.status, costUsd: r.usage?.costUsd ?? null,
       durationMs: r.durationMs, model: r.inventory?.model ?? null, tokensIn: r.usage?.inputTokens ?? null, tokensOut: r.usage?.outputTokens ?? null,
       tokens: { prompt: r.usage?.inputTokens ?? null, completion: r.usage?.outputTokens ?? null }, digest: r.effectiveConfigDigest });

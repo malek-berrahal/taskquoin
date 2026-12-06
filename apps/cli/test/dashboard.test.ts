@@ -348,6 +348,83 @@ test('resize to 36 × 10 shows the too-small message; back to 120 × 34 rewrites
   send(s.tty, 'q'); await s.done;
 });
 
+// ---- the view of one agent (novice UX wave 3a) ---------------------------------------------------------------------
+
+const squad3 = (): DashboardModel => ({
+  ...synthetic(),
+  fixed: { squad: [{ role: 'Architect', agent: 'planner' }, { role: 'Developer', agent: 'implementer' }, { role: 'Reviewer', agent: 'challenger' }, { role: 'Tester' }] } as unknown as DashStatic,
+});
+
+test('wave 3a: 1 2 3 open the view of that agent, and Enter on the Agents panel; a digit without an agent, or the Tester, says why', () => {
+  const m = squad3();
+  for (const [k, at] of [['1', 0], ['2', 1], ['3', 2]] as const) {
+    const r = press(ui0(), k, m);
+    assert.equal(r.ui.screen, 'agent', k); assert.equal(r.ui.agent?.at, at); assert.equal(r.ui.agent?.follow, true, 'it opens at the end, following');
+    assert.deepEqual(r.effects, [], 'opening a view starts nothing');
+  }
+  assert.equal(press(ui0({ squad: true }), '2', m).ui.screen, 'agent', 'from the office too');
+  const none = press(ui0(), '4', m);
+  assert.equal(none.ui.screen, 'main'); assert.equal(none.ui.notice, 'No agent 4 in this squad. Use 1 to 3.');
+  const pos = (agents: number) => ({ ...ui0().pos, agents });
+  const enter = press(ui0({ focus: 'agents', tab: 'agents', pos: pos(2) }), '\r', m);
+  assert.equal(enter.ui.screen, 'agent'); assert.equal(enter.ui.agent?.at, 2);
+  const tester = press(ui0({ focus: 'agents', tab: 'agents', pos: pos(3) }), '\r', m);
+  assert.equal(tester.ui.screen, 'main'); assert.equal(tester.ui.notice, 'Tester runs your tests in the sealed copy: there is no agent to show.');
+  for (const focus of ['pipeline', 'approvals', 'runs', 'events'] as const) assert.deepEqual(press(ui0({ focus }), '\r', m).ui, ui0({ focus }), `Enter does nothing on ${focus}`);
+  assert.deepEqual(press(ui0({ help: true }), '2', m).ui, ui0({ help: true }), 'the help owns the keyboard');
+  assert.deepEqual(press(ui0(), '\x1b[200~2\x1b[201~', m).ui, ui0(), 'a paste opens nothing');
+  assert.deepEqual(press(ui0(), 'x2', m).ui, ui0(), 'a digit in a burst of keys (a pasted hash, type-ahead) opens nothing');
+  assert.deepEqual(press(ui0({ focus: 'agents', tab: 'agents' }), 'a\r', m).ui, ui0({ focus: 'agents', tab: 'agents' }));
+  assert.deepEqual(press(ui0(), '2', synthetic()).ui, ui0(), 'a squad without agents: digits do nothing');
+});
+
+test('wave 3a: in the view, 1 2 3 and Tab change agent, 0 q Esc go back (q never quits there), f follows; nothing acts on the run', () => {
+  const m = squad3();
+  const open = press(ui0({ focus: 'runs' }), '1', m).ui;
+  assert.equal(press(open, '3', m).ui.agent?.at, 2);
+  assert.equal(press(open, '\t', m).ui.agent?.at, 1);
+  assert.equal(press(open, '\x1b[Z', m).ui.agent?.at, 2);
+  for (const k of ['0', 'q', 'Q', '\x1b']) {
+    const r = press(open, k, m);
+    assert.equal(r.ui.screen, 'main', JSON.stringify(k)); assert.equal(r.ui.agent, undefined); assert.equal(r.ui.focus, 'runs', 'the main view as it was');
+    assert.deepEqual(r.effects, [], `${JSON.stringify(k)} goes back, never quits`);
+  }
+  assert.equal(press(open, 'f', m).ui.agent?.follow, false);
+  assert.equal(press(open, '?', m).ui.help, true);
+  assert.equal(press({ ...open, help: true }, 'q', m).ui.help, false, 'q closes the help first');
+  assert.equal(press({ ...open, help: true }, '3', m).ui.agent?.at, 0, 'the help owns the keyboard');
+  assert.deepEqual(press(open, '\x03', m).effects, [{ kind: 'quit' }], 'Ctrl+C quits, as everywhere');
+  for (const k of ['p', 'P', 'y', 'd', 'v', 's', 'r', '\r', ' ', 'x', '\x1b[200~p\r\x1b[201~']) {
+    const r = press(open, k, m);
+    assert.deepEqual(r.effects, [], JSON.stringify(k)); assert.deepEqual(r.ui, open, JSON.stringify(k));
+  }
+});
+
+test('wave 3a: the loop shows an agent\'s gestures from the activity journal, follows new ones within a poll, and the store is only read', async (t) => {
+  t.after(() => mock.timers.reset());
+  mock.timers.enable({ apis: ['setInterval'] });
+  const { store } = mk();
+  put(store, ID(0), state(ID(0)), [ev('agent.started', { agent: 'planner', runtime: 'claude', label: 'claude' })], 4242);
+  const act = join(store.runs, ID(0), 'activity.jsonl');
+  writeFileSync(act, JSON.stringify({ ts: at(4), type: 'agent.gesture', agent: 'planner', tool: 'read', name: 'Read', target: 'composer\u001b[2J.json', ok: null, marked: 1 }) + '\n');
+  const before = readdirSync(join(store.runs, ID(0))).sort();
+  const s = start(store, { isAlive: () => true });
+  send(s.tty, '1');
+  mock.timers.tick(50);
+  let text = screenText(s.tty);
+  assert.match(text, /Archi · Planner · claude/);
+  assert.match(text, /reads composer‹ESC›\[2J\.json/);
+  assert.ok(!text.includes('\u001b[2J.json'), 'the agent\'s escape never reaches the terminal');
+  appendFileSync(act, JSON.stringify({ ts: at(5), type: 'agent.message', agent: 'planner', text: 'PLAN\n- Goal: add sum', marked: 0 }) + '\n');
+  mock.timers.tick(500);
+  text = screenText(s.tty);
+  assert.match(text, /wrote:/); assert.match(text, /- Goal: add sum/); assert.match(text, /draft in progress/);
+  send(s.tty, '0'); mock.timers.tick(50);
+  assert.match(screenText(s.tty), /Pipeline/);
+  send(s.tty, 'q'); assert.equal(await s.done, 0);
+  assert.deepEqual(readdirSync(join(store.runs, ID(0))).sort(), before, 'nothing written');
+});
+
 test('an event appended to the run is on screen within one 500 ms poll', async (t) => {
   t.after(() => mock.timers.reset());
   mock.timers.enable({ apis: ['setInterval'] });

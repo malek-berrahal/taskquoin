@@ -228,6 +228,9 @@ test('the footer: keys, `read-only · last change`, and a red `✖ read failed` 
   const bad = renderDashboard({ ...m, readError: 'x' }, ui(), mkCaps({ columns: 120, rows: 40 }), NOW);
   assert.match(visible(bad.at(-1)!), /✖ read failed 10:15:50$/);
   assert.ok(bad.at(-1)!.includes('\x1b[38;2;247;118;142m✖ read failed'), 'red');
+  // wave 3a: on the Agents panel the footer says how to see one agent's work (the main key bar stays as it is)
+  const agents = renderDashboard(m, ui({ focus: 'agents', tab: 'agents' }), mkCaps({ columns: 120, rows: 40, colorDepth: 0 }), NOW);
+  assert.match(agents.at(-1)!, /^ r runs {2}a agents .* q quit {2,}Enter or 1 2 3: see what an agent did$/);
 });
 
 test('help: fits 40 × 12, names every key of the table, says no key approves, replaces the middle rows', () => {

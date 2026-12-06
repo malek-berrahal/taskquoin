@@ -2,7 +2,7 @@
  * OpenCode 1.19.5 `run --format json` events (NDJSON, measured — docs/reports/opencode-interface-1.19.5.md) → outcome.
  * Unparseable lines (a truncated last line) are skipped; completion = the last step finished with reason `stop`.
  */
-import type { RunResult, ToolCallRecord } from '@taskquoin/application';
+import { gestureOf, messageOf, relativeTarget, type AgentProgress, type GestureTool, type RunResult, type ToolCallRecord } from '@taskquoin/application';
 import { DENIAL_TEXT } from './facts.ts';
 
 export interface OpenCodeStream {
@@ -47,4 +47,41 @@ export function parseOpenCodeStream(lines: string[]): OpenCodeStream {
   if (texts.length) s.text = texts[texts.length - 1];
   if (steps) s.usage = { inputTokens: input, outputTokens: output, numTurns: steps, ...(cost ? { costUsd: cost } : {}) };
   return s;
+}
+
+/** Which input field is a tool's target (OpenCode 1.19.5 tool names). `apply_patch` names its files in the patch headers. */
+const TARGET: Record<string, { tool: GestureTool; field: string; path?: true }> = {
+  read: { tool: 'read', field: 'filePath', path: true }, list: { tool: 'read', field: 'path', path: true },
+  write: { tool: 'write', field: 'filePath', path: true }, edit: { tool: 'write', field: 'filePath', path: true },
+  grep: { tool: 'search', field: 'pattern' }, glob: { tool: 'search', field: 'pattern' }, webfetch: { tool: 'search', field: 'url' },
+  bash: { tool: 'run', field: 'command' },
+};
+const PATCH_FILE = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm;
+
+/**
+ * Incremental mode (novice UX wave 3a): feed it the NDJSON lines as they arrive. OpenCode emits a `tool_use` event
+ * once the call has ended (completed or error), so a gesture carries its outcome at once; a `text` event is a whole
+ * part of the answer and becomes a message. Never read: `state.output`, `state.error` and `state.metadata` (tool
+ * results, diffs), the `write`/`edit` content, the body of a patch (only its `*** … File:` header lines).
+ */
+export function openCodeLive(emit: (p: AgentProgress) => void, o: { cwd?: string } = {}): (line: string) => void {
+  return (line) => {
+    let e: unknown; try { e = JSON.parse(line); } catch { return; }
+    if (!isObj(e) || !isObj(e.part)) return;
+    const part = e.part;
+    if (e.type === 'text') { if (typeof part.text === 'string' && part.text.trim() !== '') emit(messageOf(part.text)); return; }
+    if (e.type !== 'tool_use' || typeof part.tool !== 'string') return;
+    const st: Obj = isObj(part.state) ? part.state : {}; const input: Obj = isObj(st.input) ? st.input : {};
+    const ok = st.status === 'completed' ? true : st.status === 'error' ? false : undefined;
+    const outcome = ok !== undefined ? { ok } : {};
+    if (part.tool === 'apply_patch' && typeof input.patchText === 'string') {
+      const files = [...input.patchText.matchAll(PATCH_FILE)].map(m => relativeTarget(m[1]!.trim(), o.cwd)).slice(0, 50);
+      if (files.length === 0) emit(gestureOf('write', part.tool, undefined, outcome));
+      for (const f of files) emit(gestureOf('write', part.tool, f, outcome));
+      return;
+    }
+    const spec = TARGET[part.tool];
+    const raw = spec && typeof input[spec.field] === 'string' ? input[spec.field] as string : undefined;
+    emit(gestureOf(spec?.tool ?? 'other', part.tool, raw !== undefined && spec?.path ? relativeTarget(raw, o.cwd) : raw, outcome));
+  };
 }

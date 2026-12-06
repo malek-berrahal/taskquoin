@@ -18,7 +18,7 @@
  */
 import type { ReadMark } from './approve-reading.ts';
 import type { RepoStore } from '@taskquoin/store-fs';
-import { artifactSha, createWatcher, freshApproval, freshPending, loadDocs, type DashboardModel, type DashStatic } from './dashboard-data.ts';
+import { agentModel, artifactSha, createWatcher, freshApproval, freshPending, loadDocs, squadOrder, type DashboardModel, type DashStatic } from './dashboard-data.ts';
 import { approvalForm, approvalRecord, spawnApprove, type ApprovalForm, type ApproveChild, type Gate } from './dashboard-approve.ts';
 import { t } from './i18n/index.ts';
 import type { Caps } from './tui/caps.ts';
@@ -30,6 +30,7 @@ import { keyDecoder, type Key, type KeyChunk } from './tui/keys.ts';
 import { withTerminal, type Signals, type TtyIO } from './tui/screen.ts';
 import { geometry, openViewer, readProgress, recordFrame, sized, viewerKey } from './tui/components/diff-viewer.ts';
 import { initialUi, layoutMode, renderDashboard, type Focus, type UiState } from './tui/components/dashboard-frame.ts';
+import { agentViewKey, fitAgentView, openAgentView } from './tui/components/agent-view.ts';
 
 export type Effect = { kind: 'quit'; confirmed?: true } | { kind: 'select'; runId: string } | { kind: 'open-viewer'; which: 'review' | 'verify' } | { kind: 'open-center' };
 
@@ -85,6 +86,30 @@ function viewerStep(ui: UiState, key: Key, effects: Effect[], vh: number, multi:
   return { ...ui, viewer: nv };
 }
 
+/** One key in the view of an agent (wave 3a): read-only — it changes what is shown, never the run. q goes back, it does not quit. */
+function agentStep(ui: UiState, key: Key, m: DashboardModel, effects: Effect[]): UiState {
+  if (key.name === 'ctrl-c') {
+    if (ui.help) return { ...ui, help: false };
+    effects.push({ kind: 'quit' });
+    return ui;
+  }
+  if (ui.help) return key.name === 'esc' || (key.name === 'char' && (key.ch === '?' || key.ch.toLowerCase() === 'q')) ? { ...ui, help: false } : ui;
+  if (key.name === 'char' && key.ch === '?') return { ...ui, help: true };
+  const r = agentViewKey(ui.agent!, { keys: [key], multi: false }, squadOrder(m.fixed).length);
+  if (r.close) { const { agent: _a, ...rest } = ui; return { ...rest, screen: 'main' }; }
+  return { ...ui, agent: r.v };
+}
+
+/** The view of the agent at `index` in the squad's order; a digit without an agent says which ones there are. */
+function openAgent(ui: UiState, index: number, m: DashboardModel): UiState {
+  const count = squadOrder(m.fixed).length;
+  if (count === 0 || index < 0) return ui;
+  if (!m.selected) return { ...ui, notice: t('agentView.noRun') };
+  if (index >= count) return { ...ui, notice: t('agentView.noAgent', { digit: index + 1, max: count }) };
+  const { notice: _n, ...rest } = ui;
+  return { ...rest, help: false, screen: 'agent', agent: openAgentView(index) };
+}
+
 /** Apply one key; `effects` collects what the loop must do. */
 function step(ui: UiState, key: Key, m: DashboardModel, effects: Effect[], vh: number, multi: boolean): UiState {
   if (ui.quit) {
@@ -96,6 +121,7 @@ function step(ui: UiState, key: Key, m: DashboardModel, effects: Effect[], vh: n
   if (ui.screen === 'center') return ui; // the form owns the keyboard (the loop hands it the raw chunks)
   if (ui.screen === 'viewer' && ui.viewer) return viewerStep(ui, key, effects, vh, multi);
   if (key.name === 'paste') return ui;
+  if (ui.screen === 'agent' && ui.agent) return agentStep(ui, key, m, effects);
   if (key.name === 'ctrl-c') {
     if (ui.help) return { ...ui, help: false };
     effects.push({ kind: 'quit' });
@@ -110,6 +136,15 @@ function step(ui: UiState, key: Key, m: DashboardModel, effects: Effect[], vh: n
   if (c === 'q' && key.name === 'char') { effects.push({ kind: 'quit' }); return ui; }
   if (key.name === 'char' && c === '?') return { ...ui, help: !ui.help };
   if (ui.help) return ui; // the overlay owns the keyboard: only ?, Esc, Ctrl+C and q act
+  // the view of one agent (wave 3a): its digit, or Enter on the Agents panel's cursor — alone in the chunk (a pasted
+  // hash or type-ahead never opens a screen)
+  if (!multi && key.name === 'char' && /^[1-9]$/.test(key.ch)) return openAgent(ui, Number(key.ch) - 1, m);
+  if (!multi && key.name === 'enter' && ui.focus === 'agents' && !ui.squad) {
+    const member = m.fixed.squad[Math.min(ui.pos.agents, last('agents', m))];
+    if (!member) return ui;
+    if (!member.agent) return { ...ui, notice: t('agentView.notAgent', { role: n(member.role) }) };
+    return openAgent(ui, squadOrder(m.fixed).indexOf(member.agent), m);
+  }
   if (key.name === 'char' && c === 's') return { ...ui, squad: !ui.squad }; // the squad's office, and back
   if (key.name === 'tab' || key.name === 'backtab') {
     const at = ORDER.indexOf(ui.focus);
@@ -162,7 +197,7 @@ export function onKey(ui: UiState, chunk: KeyChunk, m: DashboardModel, vh = 20):
 export interface DashDeps {
   tty: TtyIO; signals: Signals;
   caps: (size: { columns: number; rows: number }) => Caps;
-  store: RepoStore; fixed: DashStatic; runId?: string;
+  store: RepoStore; fixed: DashStatic; runId?: string; initialAgent?: number;
   now?: () => number;
   /** Milliseconds for the approval form's key guards (a key too soon after a step was shown, an Enter too close to the chunk before it). */
   clock?: () => number;
@@ -200,11 +235,16 @@ export async function runDashboard(d: DashDeps): Promise<number> {
     if (pick) watcher.select(pick.runId);
   }
 
+  if (d.initialAgent !== undefined && !watcher.model().selected) {
+    d.err?.(t('agentView.noSelectedRun'));
+    return 1;
+  }
   const started: Started[] = [];
   const code = await withTerminal(d.tty, d.signals, async (screen) => {
     let caps = d.caps(d.tty.size());
     let ui: UiState = { ...initialUi(), ...(d.approve ? { approveHere: true } : {}) };
     const m0 = watcher.model();
+    if (d.initialAgent !== undefined) ui = openAgent(ui, d.initialAgent, m0);
     const at = m0.runs.findIndex((r) => r.runId === m0.selected?.runId);
     if (at > 0) ui = { ...ui, pos: { ...ui.pos, runs: at } };
 
@@ -252,6 +292,8 @@ export async function runDashboard(d: DashDeps): Promise<number> {
     };
     /** The viewer sized for this terminal, with what it has shown counted as read (a session-long Set of artifact names). */
     const fitViewer = (): void => {
+      // the view of an agent: measured for this screen, at the end while it follows (wave 3a)
+      if (ui.screen === 'agent' && ui.agent) { ui = { ...ui, agent: fitAgentView(ui.agent, agentModel(watcher.model()), caps, caps.rows) }; return; }
       if (ui.screen !== 'viewer' || !ui.viewer) return;
       let v = sized(ui.viewer, caps, caps.rows);
       if (!ui.help && caps.columns >= 40 && caps.rows >= 12) v = recordFrame(v, geometry(caps, caps.rows).rows);
@@ -393,6 +435,7 @@ export async function runDashboard(d: DashDeps): Promise<number> {
         if (ui.screen === 'center') break; // what follows the opening key is type-ahead: never the form's
         const r = onKey(ui, chunk, watcher.model(), geometry(caps, caps.rows).rows);
         ui = r.ui;
+        if (d.initialAgent !== undefined && ui.screen === 'main') { done?.(0); return; }
         for (const e of r.effects) {
           if (e.kind === 'quit') {
             const live = started.find((s) => s.alive && s.child);
@@ -424,7 +467,7 @@ export async function runDashboard(d: DashDeps): Promise<number> {
         poll = timers.setInterval(() => guard(() => {
           let changed = false;
           try { changed = watcher.poll(); } catch { /* an unreadable store is the watcher's business; keep the last frame */ }
-          if (changed) { loopError = undefined; recheck(); syncTick(); }
+          if (changed) { loopError = undefined; recheck(); fitViewer(); syncTick(); }
           const outcome = watch();
           if (ui.screen === 'center') form?.f.refresh(); // the binding re-read each poll (shown, never acted on)
           if (changed || outcome || ui.screen === 'center') draw();

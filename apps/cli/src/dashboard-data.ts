@@ -12,7 +12,7 @@ import { lstatSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pendingApproval, projectRun, runIdTime, type RunState, type RunView, type WorkflowStatus } from '@taskquoin/application';
 import type { SquadMember } from '@taskquoin/application';
-import { getArtifact, listRuns, readEvents, readRegularFile, type RepoStore } from '@taskquoin/store-fs';
+import { ACTIVITY_FILE, getArtifact, listRuns, readActivity, readEvents, readRegularFile, type RepoStore } from '@taskquoin/store-fs';
 import { t } from './i18n/index.ts';
 import { parseDiff, textDocs, type Doc } from './tui/components/diff-viewer.ts';
 import { n, neutralize, type Neutral } from './tui/neutral.ts';
@@ -24,6 +24,7 @@ import { runState, statusWord, type Liveness, type RunStatusView } from './tui/c
 import { mascotOf } from './tui/components/mascots.ts';
 import { stepLabel } from './tui/components/timeline.ts';
 import { duration } from './tui/text.ts';
+import { agentLanes, agentOrder, type AgentLane, type AgentViewModel } from './tui/components/agent-view.ts';
 import type { StateName } from './tui/tokens.ts';
 import type { DeskCard, OfficeLog, OfficeModel } from './tui/components/squad-office.ts';
 
@@ -31,10 +32,15 @@ import type { DeskCard, OfficeLog, OfficeModel } from './tui/components/squad-of
 export interface DashStatic { version: string; repo: string; branch?: string; clean?: boolean; acceptedRisks: string[]; squad: SquadMember[]; runtimeVersions: Record<string, string>; checkedAt: string }
 export interface RunEntry { runId: string; short: string; status: RunStatusView; request: string; startedAt: string; waiting?: 'plan' | 'commit'; liveness?: Liveness }
 /** `runId` is the run's directory id: what the centre approves (a state.json naming another run is unreadable). */
-export interface SelectedRun { runId: string; view: RunView<Neutral>; request: string; reason?: string; marked: number; events: EventLine[]; skipped: number; cut: boolean; liveness: Liveness; gone?: true; /** The office's event log (oldest first). */ squadLog?: OfficeLog[] }
+export interface SelectedRun { runId: string; view: RunView<Neutral>; request: string; reason?: string; marked: number; events: EventLine[]; skipped: number; cut: boolean; liveness: Liveness; gone?: true; /** The office's event log (oldest first). */ squadLog?: OfficeLog[];
+  /** What each agent did (wave 3a): its turns from events.jsonl and its gestures and messages from activity.jsonl, neutral. */
+  agents?: { lanes: AgentLane[]; capped?: number; cut?: boolean } }
 export interface DashboardModel { fixed: DashStatic; runs: RunEntry[]; selected?: SelectedRun; lastChange: string; readError?: string }
 
 export const MAX_RUNS = 50;
+/** The activity journal is read from its last MiB, at most this many lines (it is capped at 2 MiB when written). */
+export const MAX_ACTIVITY = 5000;
+const ACTIVITY_TAIL_BYTES = 1024 * 1024;
 export const MAX_EVENTS = 1000;
 const TAIL_BYTES = 512 * 1024;
 const STATE_MAX_BYTES = 4 * 1024 * 1024;
@@ -91,7 +97,8 @@ export const doingOf = (agent: string): string => (agent === 'planner' ? t('squa
  */
 export function officeLog(e: Record<string, unknown>): OfficeLog | undefined {
   const type = typeof e.type === 'string' ? e.type : undefined;
-  if (type === undefined || type === 'node.transition') return undefined;
+  // the agents' live activity (wave 3a) is the desk's note and the run's indented lines, never the office's log
+  if (type === undefined || type === 'node.transition' || type === 'agent.gesture' || type === 'agent.message') return undefined;
   const base = eventLine(e);
   const at = base.at === '' ? {} : { at: base.at };
   const agent = typeof e.agent === 'string' ? e.agent : undefined;
@@ -155,6 +162,19 @@ export function officeOfDashboard(m: DashboardModel, now: number): OfficeModel {
     },
     cards, ...(step ? { step: { index: at + 1, label: stepLabel(step.id), marks } } : {}), log: sel.squadLog ?? [],
   };
+}
+
+// ---- the view of one agent (wave 3a) ----------------------------------------------------------------------------
+
+/** The agents in the order of the desks and the digits: Archi, Bino, Pipo, then the extra judges. */
+export const squadOrder = (fixed: DashStatic): string[] => agentOrder(fixed.squad.map((s) => s.agent).filter((a): a is string => typeof a === 'string' && a !== ''));
+
+/** What the view of one agent shows for the selected run; the lanes are the squad's even before its first event. */
+export function agentModel(m: DashboardModel): AgentViewModel {
+  const sel = m.selected;
+  if (!sel) return { lanes: [] };
+  const lanes = sel.agents?.lanes ?? agentLanes(squadOrder(m.fixed), [], [], m.fixed.squad);
+  return { lanes, run: { short: n(sel.runId.split('-').at(-1) || sel.runId), live: sel.liveness === 'live' }, ...(sel.agents?.capped !== undefined ? { capped: sel.agents.capped } : {}), ...(sel.agents?.cut ? { cut: true } : {}) };
 }
 
 // ---- agent rows --------------------------------------------------------------------------------------------------
@@ -372,7 +392,7 @@ const stampOf = (path: string, link = false): string => {
 };
 
 interface Row { stamp: string; entry?: RunEntry }
-interface Sel { id: string; stateStamp: string; evStamp: string; selected?: SelectedRun; readError?: string }
+interface Sel { id: string; stateStamp: string; evStamp: string; actStamp: string; selected?: SelectedRun; readError?: string }
 
 export function createWatcher(store: RepoStore, fixed: DashStatic, o: { runId?: string; now: () => Date; isAlive?: (pid: number) => boolean | undefined }): { model(): DashboardModel; poll(): boolean; select(runId: string): void } {
   const isAlive = o.isAlive ?? defaultIsAlive;
@@ -417,7 +437,16 @@ export function createWatcher(store: RepoStore, fixed: DashStatic, o: { runId?: 
     const req = neutralize(reqText, { singleLine: true }); marked += req.marked;
     const events = raw.map(eventLine).reverse();
     for (const e of events) marked += e.marked;
-    return { runId: id, view: shown.view, request: req.text, ...(shown.view.reason !== undefined ? { reason: shown.view.reason } : {}), marked, events, skipped, cut, liveness: lv(state.status), squadLog: raw.map(officeLog).filter((l): l is OfficeLog => l !== undefined).slice(-SQUAD_LOG_MAX) };
+    return { runId: id, view: shown.view, request: req.text, ...(shown.view.reason !== undefined ? { reason: shown.view.reason } : {}), marked, events, skipped, cut, liveness: lv(state.status), squadLog: raw.map(officeLog).filter((l): l is OfficeLog => l !== undefined).slice(-SQUAD_LOG_MAX),
+      agents: agentsOf(id, raw) };
+  };
+  /** Each agent's lane: its turns (events.jsonl) and what it did in them (activity.jsonl, its tail; unreadable → none). */
+  const agentsOf = (id: string, raw: Record<string, unknown>[]): NonNullable<SelectedRun['agents']> => {
+    let activity: Record<string, unknown>[] = []; let cutAct = false;
+    try { const r = readActivity(store, id, { max: MAX_ACTIVITY, tailBytes: ACTIVITY_TAIL_BYTES }); activity = r.events; cutAct = r.cut; } catch { activity = []; }
+    const capped = activity.find((e) => e.type === 'activity.capped');
+    const cap = capped && typeof capped.maxBytes === 'number' && Number.isFinite(capped.maxBytes) ? capped.maxBytes : undefined;
+    return { lanes: agentLanes(squadOrder(fixed), raw, activity, fixed.squad), ...(cap !== undefined ? { capped: cap } : {}), ...(cutAct ? { cut: true } : {}) };
   };
 
   /** Rebuild what the stamps say changed; returns the new composite key. */
@@ -436,9 +465,10 @@ export function createWatcher(store: RepoStore, fixed: DashStatic, o: { runId?: 
     if (want !== undefined && validId(want)) {
       const id = want;
       const dir = stampOf(join(store.runs, id)), state = stampOf(join(store.runs, id, 'state.json'), true), ev = stampOf(join(store.runs, id, 'events.jsonl'), true);
+      const act = stampOf(join(store.runs, id, ACTIVITY_FILE), true);
       const same = sel?.id === id;
-      if (!same || sel!.stateStamp !== state || sel!.evStamp !== ev) {
-        const next: Sel = { id, stateStamp: state, evStamp: ev };
+      if (!same || sel!.stateStamp !== state || sel!.evStamp !== ev || sel!.actStamp !== act) {
+        const next: Sel = { id, stateStamp: state, evStamp: ev, actStamp: act };
         if (state === '-' && dir === '-') {
           if (same && sel!.selected) next.selected = { ...sel!.selected, gone: true };
         } else {
@@ -450,7 +480,7 @@ export function createWatcher(store: RepoStore, fixed: DashStatic, o: { runId?: 
         const lv = liveness(id, 'running'); // the process dying changes no file: it is probed on every poll
         if (sel!.selected.liveness !== lv) sel = { ...sel!, selected: { ...sel!.selected, liveness: lv } };
       }
-      parts.push(`sel=${id}:${dir}:${state}:${ev}:${sel!.selected?.liveness ?? ''}`);
+      parts.push(`sel=${id}:${dir}:${state}:${ev}:${act}:${sel!.selected?.liveness ?? ''}`);
     } else { sel = undefined; parts.push('sel=none'); }
     return parts.join('|');
   };
