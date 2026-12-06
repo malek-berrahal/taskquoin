@@ -87,8 +87,8 @@ test('dirtyTreeReport: editor files and the configuration are init\'s job; paths
   assert.ok(!isEditorPath('src/idea.ts')); assert.ok(!isEditorPath('taskquoin.yaml')); assert.ok(!isEditorPath('src/vscode/main.ts'));
   const init = dirtyTreeReport([{ code: '??', path: '.idea/' }, { code: '??', path: 'taskquoin.yaml' }]);
   assert.deepEqual(init.slice(1), ['  ?? .idea/          → editor file: taskquoin init sets it aside (nothing is deleted)', '  ?? taskquoin.yaml  → configuration: taskquoin init offers to save it', 'To do: taskquoin init']);
-  const hostile = dirtyTreeReport([{ code: ' M', path: 'a\x1b[2Jb‮.js' }]).join('\n');
-  assert.ok(!hostile.includes('\x1b') && !hostile.includes('‮'), 'a file name cannot act on the terminal');
+  const hostile = dirtyTreeReport([{ code: ' M', path: `a\x1b[2Jb${String.fromCharCode(0x202e)}.js` }]).join('\n');
+  assert.ok(!hostile.includes('\x1b') && !hostile.includes(String.fromCharCode(0x202e)), 'a file name cannot act on the terminal');
   assert.match(hostile, /‹ESC›\[2Jb‹U\+202E›\.js/);
   const many = dirtyTreeReport(Array.from({ length: 25 }, (_, i) => ({ code: '??', path: `f${i}.txt` })));
   assert.match(many[0]!, /25 items/);

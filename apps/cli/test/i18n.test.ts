@@ -90,7 +90,7 @@ test('t and tn use the current language; a corrupt locale gives English and one 
     setLanguage('fr', () => JSON.stringify({ 'console.unknownCommand': 'inconnue : /{name}' }));
     assert.equal(currentLanguage(), 'fr');
     assert.equal(t('console.unknownCommand', { name: 'x' }), 'inconnue : /x');
-    assert.equal(t('console.help.footer'), 'Tab completes a command; typing / shows this menu.');
+    assert.equal(t('console.help.footer'), 'Typing / shows this menu: the arrows choose, Enter or Tab inserts. Tab completes a command.');
     setLanguage('fr', () => '{}'); // an empty catalog: English text, no warning
     assert.equal(tn('console.typeAhead', 1), '(1 line typed before the prompt was ignored)');
   } finally {

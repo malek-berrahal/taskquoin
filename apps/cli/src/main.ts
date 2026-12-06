@@ -282,7 +282,7 @@ async function cmdDoctor(details = false): Promise<number> {
       const lead = rows[i]![0]; const pad = ' '.repeat(left - displayWidth(lead.replace(/\x1b\[[0-9;]*m/g, '')));
       out(`${lead}${pad}  ${padEndDisplay(rows[i]![1], mid)}  ${paint(stateToken(m.state), word, caps)}`);
       if (m.state !== 'blocked') return;
-      if (m.agent === undefined) { out(`      ${t('cli.doctor.fileMissing').replace(/^\S+\s/, '')}`); return; }
+      if (m.agent === undefined) { out(`      ${t('plain.sandbox')}`); out(`      ${caps.charset === 'utf8' ? '→' : '->'} ${t('plain.sandbox.action')}`); return; }
       if (m.agent === refused[0]) return; // said under the verdict
       const w = blockedWhy(m.agent);
       out(`      ${w.why}`); if (w.action) out(`      ${caps.charset === 'utf8' ? '→' : '->'} ${w.action}`);
