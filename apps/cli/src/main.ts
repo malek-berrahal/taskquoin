@@ -239,8 +239,17 @@ async function aiFacts(h: HostReport): Promise<Facts> {
   return { installed: { claude: !!cl, opencode: !!oc, codex: !!cx }, signedIn };
 }
 
+/** Keep terminal-generated signals enabled without echoing keys into the installation animation. */
+async function withInstallerInputMuted<T>(run: () => Promise<T>): Promise<T> {
+  const stty = (args: string[]) => spawnSync('stty', args, { stdio: ['inherit', 'pipe', 'ignore'], encoding: 'utf8' });
+  const state = process.stdin.isTTY ? stty(['-g']).stdout?.trim() : undefined;
+  if (state) stty(['-echo']);
+  try { return await run(); }
+  finally { if (state) stty([state]); }
+}
+
 /** Runs an installer with its output kept, never shown raw: each line to `line`, the last 5 returned; never throws. */
-function runPiped(bin: string, args: string[], cwd: string, line: (l: string) => void): Promise<{ code: number; tail: string[] }> {
+function runPiped(bin: string, args: string[], cwd: string, line: (l: string) => void): ReturnType<SetupIO['install']> {
   return new Promise((res) => {
     const tail: string[] = []; let rest = '';
     const keep = (l: string) => { if (!l.trim()) return; tail.push(l); if (tail.length > 5) tail.shift(); line(l); };
@@ -249,7 +258,7 @@ function runPiped(bin: string, args: string[], cwd: string, line: (l: string) =>
     try { child = spawn(bin, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: process.env }); } catch (e) { res({ code: 127, tail: [(e as Error).message] }); return; }
     child.stdout.on('data', take); child.stderr.on('data', take);
     child.once('error', (e) => res({ code: 127, tail: [...tail, e.message].slice(-5) }));
-    child.once('close', (code) => { keep(rest); res({ code: code ?? 1, tail }); });
+    child.once('close', (code, signal) => { keep(rest); res({ code: code ?? 1, tail, cancelled: signal === 'SIGINT' || code === 130 }); });
   });
 }
 
@@ -285,7 +294,7 @@ const ROLE_KEY: Record<string, 'console.role.planner' | 'console.role.implemente
  * first), the tool's own sign-in given the terminal (`release`: the console's input paused), the gates for the check.
  */
 async function firstRun(o: { h: HostReport; root: string; surface: 'console' | 'cli'; header: boolean; choose: (m: ChoiceModel) => Promise<number>;
-  release: (f: () => Promise<number>) => Promise<number>; configure: (ai: Ai, h: HostReport) => Promise<void | false> }): Promise<{ outcome: SetupOutcome; h: HostReport }> {
+  release: <T>(f: () => Promise<T>) => Promise<T>; configure: (ai: Ai, h: HostReport) => Promise<void | false> }): Promise<{ outcome: SetupOutcome; h: HostReport }> {
   let h = o.h; let facts: Facts | undefined; const home = absoluteHome();
   const version = (tool: Tool) => loadMatrix(tool).runtimeVersion;
   const caps = detectCaps({ stdinTTY: !!process.stdin.isTTY, stdout: process.stdout, env: process.env });
@@ -298,7 +307,7 @@ async function firstRun(o: { h: HostReport; root: string; surface: 'console' | '
       const c = installCommand(tool, h, version(tool), home);
       return !('unsafe' in c) && c.bin === 'npm' && !findOnPath('npm', process.env.PATH ?? '') ? 'no-npm' : c;
     },
-    install: (c, line) => runPiped(c.bin, c.args, home!, line),
+    install: (c, line) => o.release(() => withInstallerInputMuted(() => runPiped(c.bin, c.args, home!, line))),
     signIn: (tool) => o.release(() => {
       const bin = h.runtimes[tool]?.bin; if (!bin) return Promise.resolve(127);
       if (tool !== 'opencode') return runInherit(bin, tool === 'claude' ? ['auth', 'login'] : ['login'], home ?? tmpdir());

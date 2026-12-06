@@ -817,6 +817,7 @@
   "setup.install.noNpm": "npm est absent : installe Node.js 22.18 ou plus récent (https://nodejs.org), puis relance taskquoin.",
   "setup.install.eacces": "npm n'a pas le droit d'écrire dans son dossier global. Donne-lui un dossier à toi : npm config set prefix ~/.npm-global, ajoute ~/.npm-global/bin à ton PATH, puis relance taskquoin.",
   "setup.install.network": "npm n'a pas pu joindre son registre. Vérifie ta connexion, puis relance taskquoin.",
+  "setup.install.cancelled": "Installation annulée pour {tool}.",
   "setup.install.failed": "L'installation a échoué (code {code}). Corrige ce que npm dit ci-dessus, puis relance taskquoin.",
   "setup.install.notFound": "npm a installé {tool}, mais ton PATH ne le trouve pas. Ajoute le dossier bin de « npm prefix -g » à ton PATH, puis relance taskquoin.",
   "setup.signin.titleClaude": "Connecte ton compte Claude",

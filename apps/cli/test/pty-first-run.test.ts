@@ -220,3 +220,25 @@ test('doctor and console agree on setup for a missing configured Codex challenge
   await p.finish(10_000);
   assert.doesNotMatch(text(p), /Start this run\?/);
 });
+
+test('Ctrl+C cancels console installation and returns to the prompt', { skip, timeout: 25_000 }, async () => {
+  const m = machine({ config: true, motion: true });
+  const npm = join(m.demo.root, 'bin', 'npm');
+  writeFileSync(npm, '#!/bin/sh\necho "Stand-in npm waiting"\nexec sleep 20\n');
+  const p = await open(m);
+  await see(p, /Set one up now\?/);
+  await key(p, '\r');
+  await see(p, /Which AI assistant do you want to use\?/);
+  await key(p, '\r');
+  await see(p, /Install Claude Code\?/);
+  await key(p, DOWN);
+  await key(p, '\r');
+  await see(p, /Stand-in npm waiting/);
+  await key(p, 'typed-during-install');
+  await key(p, '\x03');
+  await see(p, /Installation cancelled/, 5000);
+  await see(p, /Taskquoin console/);
+  await key(p, '/quit\r');
+  assert.equal((await p.finish(10_000)).code, 0);
+  assert.doesNotMatch(text(p), /typed-during-install|Ctrl\+C is ignored here/);
+});

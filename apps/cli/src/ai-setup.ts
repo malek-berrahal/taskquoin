@@ -94,7 +94,7 @@ export interface SetupIO {
   /** The installer as it will run (installCommand), or why there is none. */
   command(tool: Tool): { bin: string; args: string[]; shown: string } | { unsafe: string } | 'no-home' | 'no-npm';
   /** Runs the installer, its output kept (never shown raw): `line` gets each line, the result the last 5. */
-  install(c: { bin: string; args: string[] }, line: (l: string) => void): Promise<{ code: number; tail: string[] }>;
+  install(c: { bin: string; args: string[] }, line: (l: string) => void): Promise<{ code: number; tail: string[]; cancelled?: boolean }>;
   /** The tool's own sign-in, which owns the terminal until it ends. */
   signIn(tool: Tool): Promise<number>;
   /** Step 4: init with these tools (or the config that exists, kept), then its onboarding. */
@@ -220,6 +220,7 @@ export async function aiSetup(io: SetupIO): Promise<SetupOutcome> {
       network ||= networkError.test(l);
       last = n(l.trim());
     }));
+    if (r.cancelled) { io.out(t('setup.install.cancelled', { tool: name })); return 'later'; }
     if (r.code !== 0) {
       for (const l of r.tail.slice(-5)) io.err(`  ${n(l)}`);
       const text = r.tail.join('\n');

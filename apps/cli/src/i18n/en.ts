@@ -833,6 +833,7 @@ export const en = {
   'setup.install.noNpm': 'npm is missing: install Node.js 22.18 or later (https://nodejs.org), then run taskquoin again.',
   'setup.install.eacces': 'npm may not write to its global folder. Give it one of yours: npm config set prefix ~/.npm-global, add ~/.npm-global/bin to your PATH, then run taskquoin again.',
   'setup.install.network': 'npm could not reach its registry. Check your connection, then run taskquoin again.',
+  'setup.install.cancelled': 'Installation cancelled for {tool}.',
   'setup.install.failed': 'The installation failed (code {code}). Fix what npm says above, then run taskquoin again.',
   'setup.install.notFound': 'npm installed {tool}, but your PATH does not find it. Add the bin folder of "npm prefix -g" to your PATH, then run taskquoin again.',
   'setup.signin.titleClaude': 'Sign in to your Claude account',
