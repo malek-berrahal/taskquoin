@@ -26,7 +26,7 @@ const CLAUDE_OUT: Facts = { installed: { claude: true, opencode: false, codex: f
 const CLAUDE_IN: Facts = { installed: { claude: true, opencode: false, codex: false }, signedIn: { claude: true } };
 const READY = { verdict: '✔ 3 agents ready', squad: [{ ok: true, word: '' }, { ok: true, word: '' }, { ok: true, word: '' }], sandbox: true };
 
-function fake(o: { facts: Facts[]; picks: (number | undefined)[]; caps?: Caps; install?: { code: number; tail: string[] }; checks?: Awaited<ReturnType<SetupIO['check']>>[]; command?: SetupIO['command'] }) {
+function fake(o: { facts: Facts[]; picks: (number | undefined)[]; caps?: Caps; install?: { code: number; tail: string[]; output?: string[] }; checks?: Awaited<ReturnType<SetupIO['check']>>[]; command?: SetupIO['command'] }) {
   const calls: string[] = []; const out: string[] = []; const written: string[] = []; const models: ChoiceModel[] = [];
   const facts = [...o.facts]; const picks = [...o.picks]; const checks = [...(o.checks ?? [READY])];
   const io: SetupIO = {
@@ -36,7 +36,7 @@ function fake(o: { facts: Facts[]; picks: (number | undefined)[]; caps?: Caps; i
     probe: async () => { calls.push('probe'); return facts.length > 1 ? facts.shift()! : facts[0]!; },
     version: (tool) => ({ claude: '2.1.327', opencode: '1.19.5', codex: '0.157.1' })[tool],
     command: o.command ?? ((tool) => { const pkg = { claude: '@anthropic-ai/claude-code@2.1.327', opencode: 'opencode-ai@1.19.5', codex: '@openai/codex@0.157.1' }[tool]; return { bin: 'npm', args: ['install', '-g', pkg], shown: `npm install -g ${pkg}` }; }),
-    install: async (c, line) => { calls.push(`install ${c.args.join(' ')}`); line('added 3 packages in 9s'); return o.install ?? { code: 0, tail: ['added 3 packages in 9s'] }; },
+    install: async (c, line) => { calls.push(`install ${c.args.join(' ')}`); for (const l of o.install?.output ?? o.install?.tail ?? ['added 3 packages in 9s']) line(l); return o.install ?? { code: 0, tail: ['added 3 packages in 9s'] }; },
     signIn: async (tool) => { calls.push(`sign-in ${tool}`); return 0; },
     configure: async (ai) => { calls.push(`configure ${ai}`); },
     check: async () => { calls.push('check'); return checks.length > 1 ? checks.shift()! : checks[0]!; },
@@ -109,13 +109,15 @@ test('Esc at the install: nothing runs, nothing is written', async () => {
 });
 
 test('an npm failure: its last 5 lines, neutralised, one plain sentence with the fix; the flow stops there', async () => {
-  const tail = ['npm error code EACCES', 'npm error syscall mkdir', 'npm error path /usr/lib/node_modules/@anthropic-ai', 'npm error errno -13', 'npm error \x1b[31mError: EACCES: permission denied', 'npm error extra'];
-  const f = fake({ facts: [EMPTY], picks: [0, 0], install: { code: 243, tail } });
+  const tail = ['npm error', 'npm error \x1b[31mCheck the process output above.', 'npm error If you believe this might be a permissions issue, please double-check the', 'npm error permissions of the file and its containing directories, or try running', 'npm error the command again as root/Administrator. A complete log of this run can be found in: ~/.npm/_logs/debug.log'];
+  const output = ['npm error code EACCES', 'npm error syscall mkdir', 'npm error errno -13', ...tail];
+  const f = fake({ facts: [EMPTY], picks: [0, 0], install: { code: 243, tail, output } });
   assert.equal(await aiSetup(f.io), 'failed');
   const errs = f.out.filter((l) => l.startsWith('ERR '));
   assert.equal(errs.length, 6, '5 lines of npm, then the sentence');
   assert.ok(!errs.join('').includes('\x1b'), 'npm output neutralised');
-  assert.match(errs[3]!, /‹ESC›\[31mError: EACCES/);
+  assert.match(errs[1]!, /‹ESC›\[31mCheck the process output/);
+  assert.doesNotMatch(errs.slice(0, 5).join(' '), /EACCES/);
   assert.match(errs[5]!, /npm config set prefix ~\/\.npm-global/);
   assert.ok(!f.calls.some((c) => /^(sign-in|configure|check)/.test(c)));
   const net = fake({ facts: [EMPTY], picks: [0, 0], install: { code: 1, tail: ['npm error code ENOTFOUND'] } });

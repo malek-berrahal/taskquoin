@@ -204,16 +204,24 @@ export async function aiSetup(io: SetupIO): Promise<SetupOutcome> {
     const go = await io.choose({ question: t('setup.install.question', { tool: name }), options: [t('setup.install.yes'), t('setup.later.option')], initial: 1, cancel: 1,
       above: (_at, frame) => renderStep(asking, caps, frame) });
     if (go !== 0) { io.out(t('setup.later')); return 'later'; }
+    const permissionError = /EACCES|permission denied/i;
+    const networkError = /ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|network/i;
+    let permission = false;
+    let network = false;
     const t0 = (io.now ?? Date.now)(); let last = '';
     const working = (frame: number): StepView => ({ squad: words.map((w, i) => (uses[i] ? line('working', t('setup.state.installing') + '.'.repeat(1 + (frame % 3)), 'accent') : line('waiting', w))) });
     const r = await animate(io, (frame) => [...renderStep(working(frame), caps, frame),
       `${paint('cyan', caps.charset === 'utf8' ? SPIN[frame % SPIN.length]! : '[>]', caps)} ${t('setup.install.running', { tool: name, elapsed: duration((io.now ?? Date.now)() - t0) })}`,
       ...(last ? [paint('line', cut(`  ${last}`, Math.max(1, caps.columns - 1), mark('ellipsis', caps)), caps)] : [])],
-    () => io.install(c, (l) => { last = n(l.trim()); }));
+    () => io.install(c, (l) => {
+      permission ||= permissionError.test(l);
+      network ||= networkError.test(l);
+      last = n(l.trim());
+    }));
     if (r.code !== 0) {
       for (const l of r.tail.slice(-5)) io.err(`  ${n(l)}`);
       const text = r.tail.join('\n');
-      io.err(/EACCES|permission denied/i.test(text) ? t('setup.install.eacces') : /ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|network/i.test(text) ? t('setup.install.network') : t('setup.install.failed', { code: r.code }));
+      io.err((permission || permissionError.test(text)) ? t('setup.install.eacces') : (network || networkError.test(text)) ? t('setup.install.network') : t('setup.install.failed', { code: r.code }));
       return 'failed';
     }
     f = await io.probe();
