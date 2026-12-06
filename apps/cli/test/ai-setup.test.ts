@@ -173,6 +173,17 @@ test('needsSetup: Claude Code installed and not known to be signed out, or OpenC
 // ── renderStep and the frames ─────────────────────────────────────────────────────────────────────────────────────
 const view = (mood: StepView['squad'][number]['mood'], text: string, o: Partial<StepView> = {}): StepView => ({ squad: [0, 1, 2].map(() => ({ mood, text, tone: 'dim' as const })), ...o });
 
+test('configured tools govern setup even when a different assistant is signed in', async () => {
+  const facts: Facts = { installed: { claude: true, opencode: true, codex: false }, signedIn: { claude: false, opencode: true } };
+  assert.equal(needsSetup(facts, ['opencode']), false);
+  assert.equal(needsSetup(facts, ['claude']), true);
+  assert.equal(needsSetup(facts, ['opencode', 'codex']), true);
+  const f = fake({ facts: [CLAUDE_IN], picks: [0] });
+  f.io.configure = async () => false; // the existing configuration uses a different assistant
+  assert.equal(await aiSetup(f.io), 'later');
+  assert.doesNotMatch(f.text(), /All set/);
+});
+
 test('renderStep: figurines (4 rows kept for the bubble + 10 + name + state), the text faces, one sentence; every line fits', () => {
   setLanguage('en');
   const fig = renderStep(view('thinking', 'Claude Code'), caps(), 0);

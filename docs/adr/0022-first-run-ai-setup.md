@@ -15,13 +15,14 @@ interactive console, followed by the configuration step.
 
 ## Decisions
 
-1. **One flow** (`apps/cli/src/ai-setup.ts`), offered in a terminal while no implementer can run: neither Claude Code
-   (installed and not known to be signed out) nor Taskquoin's OpenCode connection to a measured provider. It runs in
+1. **One flow** (`apps/cli/src/ai-setup.ts`). Before a config exists, it is offered in a terminal when neither
+   Claude Code nor Taskquoin's OpenCode connection to a measured provider can provide an implementer. It runs in
    five steps: choose the AI, install what is missing, sign in, write the config (init's, then its onboarding), check
    (the gates now). Entry points: `taskquoin` or `taskquoin init` in a repository with no `taskquoin.yaml` (the
    config then matches the choice); the console, after its header ("Set one up now?"), and instead of "Start this
-   run?" while no AI assistant can run. Without a terminal, with `--yes` or with `CI` set there is no flow: `init`,
-   `doctor` and the refusal of `run` print the exact install and sign-in commands.
+   run?" or dispatching `/run` while a configured agent's tool is missing or known to be signed out. The install
+   hint points to `taskquoin` when the console can offer setup for that tool. Otherwise it gives the exact install
+   and sign-in commands.
 2. **The choices.** Claude (Claude Code for the three agents) and ChatGPT / Codex (OpenCode signed in to ChatGPT for
    the planner and the implementer, Codex for the challenger). GitHub Copilot, OpenCode with another provider and
    another AI by API key are shown as "coming soon": the sandbox only allows network hosts that were measured, and
@@ -39,8 +40,9 @@ interactive console, followed by the configuration step.
 4. **Sign-in belongs to the tool.** The terminal is handed to `claude auth login`, to `opencode providers login` on
    Taskquoin's own OpenCode directory (ChatGPT, as `taskquoin connect opencode`), then to `codex login`. Taskquoin
    reads no token and prints none: whether a tool is signed in is its exit code (`claude auth status`, `codex login
-   status`) or OpenCode's provider list, checked again afterwards. A sign-in that still fails gives the command to
-   type later, and the flow goes on.
+   status`) or OpenCode's provider list, checked again afterwards. Ctrl+C stops the sign-in child and the flow
+   continues to configuration and the check. Tools still signed out are shown under their agents, with the exact
+   sign-in commands at the end.
 5. **The squad on every step.** Archi, Bino and Pipo are drawn above each question: the pixel figurines with the
    character sheet's bubbles (sleeping, thinking, ✔, ✖) when the terminal has pixel art and at least 30 rows and 60
    columns, the text faces otherwise, one sentence per change in plain mode and on a dumb terminal. A frame every

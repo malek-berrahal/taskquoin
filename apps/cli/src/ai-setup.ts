@@ -24,8 +24,10 @@ export const SIGN_IN: Record<Tool, string> = { claude: 'claude auth login', open
 
 /** The machine now. `signedIn`: known without reading a secret (undefined: could not tell, never a reason to ask). */
 export interface Facts { installed: Record<Tool, boolean>; signedIn: Partial<Record<Tool, boolean>> }
-/** No implementer can run: neither Claude Code (installed, not known to be signed out) nor OpenCode signed in to a measured provider. */
-export const needsSetup = (f: Facts): boolean => !((f.installed.claude && f.signedIn.claude !== false) || (f.installed.opencode && f.signedIn.opencode === true));
+/** Before init, look for a usable implementer. With a config, every configured tool must be usable. */
+export const needsSetup = (f: Facts, required?: readonly Tool[]): boolean => required
+  ? required.some(tool => !f.installed[tool] || f.signedIn[tool] === false)
+  : !((f.installed.claude && f.signedIn.claude !== false) || (f.installed.opencode && f.signedIn.opencode === true));
 
 export type Tone = 'dim' | 'ok' | 'accent' | 'faint' | 'err';
 export interface SquadLine { mood: Mood; text: string; tone: Tone }
@@ -96,12 +98,12 @@ export interface SetupIO {
   /** The tool's own sign-in, which owns the terminal until it ends. */
   signIn(tool: Tool): Promise<number>;
   /** Step 4: init with these tools (or the config that exists, kept), then its onboarding. */
-  configure(ai: Ai): Promise<void>;
+  configure(ai: Ai): Promise<void | false>;
   /**
    * Step 5: the gates now. `verdict`: doctor's first line; `squad`: Archi, Bino, Pipo — ready, or a one-word reason;
    * `sandbox`: bubblewrap and socat usable; `fix`: the line that lifts the first block.
    */
-  check(): Promise<{ verdict: string; squad: { ok: boolean; word: string }[]; sandbox: boolean; fix?: string; configBlocked?: boolean }>;
+  check(): Promise<{ verdict: string; squad: { ok: boolean; word: string }[]; sandbox: boolean; fix?: string; configBlocked?: boolean; ready?: boolean }>;
   /** A repeating timer (default setInterval) and the clock: fakes make the frames deterministic. */
   every?(ms: number, f: () => void): () => void;
   now?(): number;
@@ -248,7 +250,7 @@ export async function aiSetup(io: SetupIO): Promise<SetupOutcome> {
 
   // 4. The config: init's, with the chosen tools (an existing taskquoin.yaml is kept), then its onboarding.
   io.out(bold(t('setup.config.title'), caps));
-  await io.configure(ai);
+  const matches = (await io.configure(ai)) !== false;
 
   // 5. The check: the gates now; the sandbox's command when it is missing (Taskquoin never runs sudo), then again.
   io.out(bold(t('setup.check.title'), caps));
@@ -258,9 +260,9 @@ export async function aiSetup(io: SetupIO): Promise<SetupOutcome> {
   };
   const check = async () => {
     const result = await io.check();
-    if (!signedOut.length || result.configBlocked) io.out(result.verdict);
+    if (result.ready === false || !signedOut.length || result.configBlocked) io.out(result.verdict);
     return { ...result, squad: result.squad.map((agent, index) =>
-      signedOut.some(tool => usesTool(ai, tool)[index]) ? { ok: false, word: t('setup.word.signin') } : agent) };
+      matches && signedOut.some(tool => usesTool(ai, tool)[index]) ? { ok: false, word: t('setup.word.signin') } : agent) };
   };
   let c = await check();
   const final = (bob: number): StepView => ({ squad: c.squad.map((s) => (s.ok ? line('done', t('setup.state.ready'), 'ok') : line('failed', s.word, 'err'))), lift: bob });
@@ -275,7 +277,7 @@ export async function aiSetup(io: SetupIO): Promise<SetupOutcome> {
     c = await check();
   }
   // Ready: every agent's verdict under its figurine; when all are ready a short bob (one pixel up and down, twice), then still.
-  const ok = c.squad.every((s) => s.ok);
+  const ok = matches && !signedOut.length && c.ready !== false && c.squad.every((s) => s.ok);
   say(final(0));
   if (!still(caps)) await play(io, (frame) => renderStep(final(ok && frame < BOB_FRAMES ? (frame + 1) % 2 : 0), caps, frame), ok ? BOB_FRAMES : 0);
   if (!ok) { if (c.fix) io.out(c.fix); io.out(t('setup.later')); showSignIn(); return 'later'; }

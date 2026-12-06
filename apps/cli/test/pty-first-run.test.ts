@@ -181,8 +181,42 @@ test('Ctrl+C interrupts the sign-in child and leaves init running', { skip, time
     if (!sandbox) { await see(p, /Is it done\?/); await key(p, ESC); }
     await see(p, /Claude Code is not signed in.*claude auth login/);
     assert.ok(existsSync(join(m.demo.repo, 'taskquoin.yaml')));
-    assert.ok(!existsSync(join(m.env.HOME, '.signed-in')));
+    assert.ok(!existsSync(join(m.demo.root, 'home', '.signed-in')));
     if (!args) { await see(p, /Taskquoin console/); await key(p, '/quit\r'); }
     assert.equal((await p.finish(10_000)).code, 0);
   }
+});
+
+test('doctor and console agree on setup for a missing configured Codex challenger', { skip, timeout: 30_000 }, async () => {
+  const m = machine({ config: true });
+  const bin = join(m.demo.root, 'bin', 'claude');
+  writeFileSync(bin, readFileSync(join(m.demo.root, 'claude.sh')), { mode: 0o755 });
+  writeFileSync(join(m.demo.root, 'home', '.signed-in'), '');
+  const doctor = await open(m, 'doctor');
+  assert.equal((await doctor.finish(10_000)).code, 1);
+  assert.match(text(doctor), /To install it and sign in: taskquoin/);
+  if (sandbox) {
+    // All policy gates pass with a Claude reviewer, so the sign-in check can refuse this run.
+    rmSync(join(m.demo.root, 'home', '.signed-in'));
+    const config = join(m.demo.repo, 'taskquoin.yaml');
+    const before = readFileSync(config, 'utf8');
+    writeFileSync(config, before.replace('runtime: codex', 'runtime: claude'));
+    m.demo.git('commit', '-qam', 'Use a Claude reviewer for the signed-out check');
+    const refused = await open(m, 'run "add a sum function"');
+    assert.equal((await refused.finish(10_000)).code, 1);
+    assert.match(text(refused), /Claude Code is not signed in.*claude auth login/);
+    writeFileSync(config, before);
+    m.demo.git('commit', '-qam', 'Restore the Codex reviewer');
+    writeFileSync(join(m.demo.root, 'home', '.signed-in'), '');
+  }
+  const p = await open(m);
+  await see(p, /Set one up now\?/, 5000);
+  await key(p, ESC);
+  await see(p, /Taskquoin console/);
+  await key(p, '/run add a sum function\r');
+  await see(p, /Set one up now\?[\s\S]*Set one up now\?/);
+  await key(p, ESC);
+  await key(p, '/quit\r');
+  await p.finish(10_000);
+  assert.doesNotMatch(text(p), /Start this run\?/);
 });

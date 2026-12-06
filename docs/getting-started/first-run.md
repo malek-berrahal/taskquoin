@@ -122,8 +122,9 @@ If no AI assistant can run on your machine yet, `init` first asks which one you 
 Choose **Claude** (or **ChatGPT / Codex**) and press Enter. Taskquoin then shows the exact install command, for
 example `npm install -g @anthropic-ai/claude-code@2.1.327`, and asks `Install Claude Code?`: **Later** is selected
 first, so move to **Install** and press Enter. Next comes `Sign in now?`: **Open Claude Code…** hands the terminal to
-`claude auth login`, and you come back when you have signed in. `init` then writes the configuration for your choice
-and checks the machine. The details of each step are in [First launch](installation.md#first-launch). With an AI
+`claude auth login`. You can press Ctrl+C to stop the sign-in or choose **Later** to skip it. `init` writes the
+configuration and checks the machine in either case. On an unrecognised stack, ChatGPT / Codex needs a
+`verify.command` in `taskquoin.yaml` before it can run. The details of each step are in [First launch](installation.md#first-launch). With an AI
 assistant already ready, `init` goes straight to the configuration:
 
 ![taskquoin init](../assets/screens/en/init.svg)

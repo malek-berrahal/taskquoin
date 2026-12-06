@@ -162,10 +162,10 @@ When everything is ready:
 ✔ All set. Type what you want to do, for example: add a hello function
 ```
 
-and the interactive [console](console.md) opens. **Later** (or Esc) at any question stops the setup; type `taskquoin`
-again to go on. Once `taskquoin.yaml` is written, the console opens anyway and asks `No AI assistant is ready. Set one
-up now?` before your first request, never `Start this run?` while none is ready. `taskquoin init` in a
-terminal asks the same questions before it writes `taskquoin.yaml`.
+The interactive [console](console.md) opens once `taskquoin.yaml` is written. **Later** (or Esc) at the assistant
+or install question stops setup. At sign-in, it continues to project setup and the check, then shows the commands
+for any tools still signed out. The console offers setup before a request when a configured agent’s tool is missing
+or signed out. `taskquoin init` in a terminal asks the same questions before it writes `taskquoin.yaml`.
 
 In a script, a pipe, with `--yes` or in CI nothing is asked: `taskquoin init` and `taskquoin doctor` print the exact
 commands instead:
@@ -217,7 +217,7 @@ Typical causes of a cross, and the fix:
 
 | What `doctor` says | Fix |
 |---|---|
-| `Claude Code is not installed (or not on your PATH).` (or Codex, OpenCode) | In a terminal, type `taskquoin`: it installs the tool and opens its sign-in. Otherwise doctor prints the install and sign-in commands. Or remove the agent that uses it from `taskquoin.yaml` |
+| `Claude Code is not installed (or not on your PATH).` (or Codex, OpenCode) | In an interactive terminal, type `taskquoin` to open setup when a configured agent needs that tool. In other cases, doctor prints the exact install and sign-in commands. Or remove the agent that uses it from `taskquoin.yaml` |
 | The runtime version differs from the measured one | Taskquoin fails closed on an unmeasured version; install the measured version |
 | `Bash sandbox (bubblewrap + socat)` is not a check mark | `sudo apt install -y bubblewrap socat` |
 | `connector.write` "not measured (inferred)" on Codex | An owner decision, see [`accept-risk`](first-run.md#accept-a-risk-you-understand) |

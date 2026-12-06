@@ -496,7 +496,7 @@ export const proseLanguageFor = (lang: string): string | undefined => (lang === 
 /** The request of `run`: every positional after the command, joined by single spaces (flags are not positionals). */
 export const requestFrom = (positionals: string[]): string | undefined => (positionals.length > 1 ? positionals.slice(1).join(' ') : undefined);
 
-export async function cmdRun(c: CliContext, git: GitWorkspace, request: string | undefined, onStart?: (runId: string) => void): Promise<number> {
+export async function cmdRun(c: CliContext, git: GitWorkspace, request: string | undefined, onStart?: (runId: string) => void, checkSignIn?: () => Promise<Refusal | undefined>): Promise<number> {
   if (!request?.trim()) { c.err(t('workflow.usage.run')); return 2; }
   // The free local check first (no agent called, nothing created), then the gates of every agent.
   if (!(await git.isClean())) {
@@ -505,7 +505,7 @@ export async function cmdRun(c: CliContext, git: GitWorkspace, request: string |
     c.err(t('workflow.cmdError', { command: 'run', message: lines[0]! })); for (const l of lines.slice(1)) c.err(l);
     return 1;
   }
-  const pf = preflight(c);
+  const pf = preflight(c) ?? await checkSignIn?.();
   if (pf) { c.err(t('workflow.cmdError', { command: 'run', message: pf.message })); if (pf.hint) c.err(pf.hint); return 1; }
   const runId = `run-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${randomBytes(3).toString('hex')}`;
   const branch = `taskquoin/${runId}`;

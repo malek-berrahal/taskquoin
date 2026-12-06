@@ -27,7 +27,7 @@ import { animateLogo, completeCommand, consoleSurface, drawBelow, lineReader, me
 import { askChoice, nodeChoiceIO } from './choice-prompt.ts';
 import { doctorTests, phpunitCommands, phpunitSuggestionLines, testerState, testsIdentity } from './doctor-tests.ts';
 import { choiceKey, choiceStart, drawChoice, FRAME_MS, redrawChoice, renderChoice, type ChoiceKey, type ChoiceModel } from './tui/components/choice.ts';
-import { aiSetup, needsSetup, nextStep, type Ai, type Facts, type SetupIO, type SetupOutcome, type Tool } from './ai-setup.ts';
+import { aiSetup, needsSetup, nextStep, SIGN_IN, TOOL_NAME, type Ai, type Facts, type SetupIO, type SetupOutcome, type Tool } from './ai-setup.ts';
 import { glyph, paint, stateToken } from './tui/tokens.ts';
 import { clip } from './tui/text.ts';
 import { sandboxedToolAvailable } from '@taskquoin/local-tool';
@@ -186,7 +186,7 @@ async function writeInit(h: HostReport, root: string, yes: boolean, tools = { cl
   if (!tools.claude && tools.opencode) {
     const ps = connectedProviders(userOpenCodePaths()).map(p => p.id);
     out(t('cli.init.opencodeOnly', { config: CONFIG, providers: ps.length ? ps.map(nz).join(', ') : t('cli.init.noProvider') }));
-  } else if (!tools.claude) { out(t('setup.init.none')); out(`  ${arrow()} ${nextFor(h, askingTerminal(yes))('claude')}`); }
+  } else if (!tools.claude) { out(t('setup.init.none')); out(`  ${arrow()} ${nextFor(h, askingTerminal(yes), cfg0)('claude')}`); }
   else if (!tools.codex) out(t('cli.init.claudeOnly'));
   // OpenCode has no commands (the parser refuses shell.run for it): Taskquoin runs the tests with verify.command alone.
   if (stack === 'unknown') out(cfg0.agents.implementer?.runtime === 'opencode' ? t('cli.init.unknownStackOpencode', { config: CONFIG }) : t('cli.init.unknownStack', { config: CONFIG }));
@@ -194,12 +194,17 @@ async function writeInit(h: HostReport, root: string, yes: boolean, tools = { cl
 }
 const arrow = (): string => (detectCaps({ stdinTTY: !!process.stdin.isTTY, stdout: process.stdout, env: process.env }).charset === 'utf8' ? '→' : '->');
 
-/** The next step for a missing tool: `taskquoin` in a terminal (the first-run flow), else the exact install and sign-in commands. */
-function nextFor(h: HostReport, terminal: boolean): (runtime: string) => string {
+const isTool = (runtime: string): runtime is Tool => runtime === 'claude' || runtime === 'codex' || runtime === 'opencode';
+const configuredTools = (cfg: TaskquoinConfig): Tool[] => [...new Set(Object.values(cfg.agents).map(a => a.runtime).filter(isTool))];
+
+/** The console offers setup for a configured tool it can see is missing or signed out. */
+function nextFor(h: HostReport, terminal: boolean, cfg: TaskquoinConfig, facts?: Facts): (runtime: string) => string {
+  const required = configuredTools(cfg);
   return (runtime) => {
-    if (runtime !== 'claude' && runtime !== 'codex' && runtime !== 'opencode') return t('plain.missing.action', { runtime: runtimeName(runtime) });
+    if (!isTool(runtime)) return t('plain.missing.action', { runtime: runtimeName(runtime) });
     const c = installCommand(runtime, h, loadMatrix(runtime).runtimeVersion, absoluteHome() ?? '');
-    return nextStep(runtime, { terminal, install: 'unsafe' in c ? c.unsafe : c.shown });
+    const offered = terminal && required.includes(runtime) && (!h.runtimes[runtime] || facts?.signedIn[runtime] === false);
+    return nextStep(runtime, { terminal: offered, install: 'unsafe' in c ? c.unsafe : c.shown });
   };
 }
 
@@ -225,7 +230,7 @@ const exitsZero = (bin: string, args: string[]): Promise<boolean | undefined> =>
 async function aiFacts(h: HostReport): Promise<Facts> {
   const cl = h.runtimes.claude, cx = h.runtimes.codex, oc = h.runtimes.opencode;
   const [claude, codex] = await Promise.all([
-    cl && !process.env.ANTHROPIC_API_KEY && !process.env.CLAUDE_CODE_OAUTH_TOKEN ? exitsZero(cl.bin, ['auth', 'status', '--json']) : undefined,
+    cl && !Object.hasOwn(process.env, 'ANTHROPIC_API_KEY') && !Object.hasOwn(process.env, 'CLAUDE_CODE_OAUTH_TOKEN') ? exitsZero(cl.bin, ['auth', 'status', '--json']) : undefined,
     cx ? exitsZero(cx.bin, ['login', 'status']) : undefined]);
   const signedIn: Facts['signedIn'] = {};
   if (claude !== undefined) signedIn.claude = claude;
@@ -249,19 +254,28 @@ function runPiped(bin: string, args: string[], cwd: string, line: (l: string) =>
 }
 
 /** Every agent's gate now, the agents refused, and why one is blocked in plain words with the command that lifts it (doctor, the first-run check). */
-function gatesNow(cfg: TaskquoinConfig, h: HostReport, root: string, terminal: boolean) {
+function gatesNow(cfg: TaskquoinConfig, h: HostReport, root: string, terminal: boolean, facts?: Facts) {
   const ids = Object.keys(cfg.agents);
-  const gates = new Map(ids.map(id => [id, { ...gate(cfg, h, id), skillErrors: resolveAgentSkills(cfg, repoStore(root), id).errors }]));
+  const signedOut = (id: string) => {
+    const runtime = cfg.agents[id]?.runtime;
+    return isTool(runtime) && facts?.signedIn[runtime] === false ? runtime : undefined;
+  };
+  const gates = new Map(ids.map(id => {
+    const result = gate(cfg, h, id);
+    return [id, { ...result, ok: result.ok && !signedOut(id), skillErrors: resolveAgentSkills(cfg, repoStore(root), id).errors }] as const;
+  }));
   const wf = workflowOf(cfg); const readOnly = new Set<string>(['planner', ...wf.challengers, ...wf.reviewers]);
   /** Why an agent is blocked and what to type, in plain words (a skill that cannot load keeps its own message). */
   const blockedWhy = (id: string) => {
     const g = gates.get(id)!; const a = cfg.agents[id];
+    const tool = signedOut(id);
+    if (tool && tool !== 'opencode') return { why: t('setup.signin.later', { tool: TOOL_NAME[tool], command: SIGN_IN[tool] }), action: nextFor(h, terminal, cfg, facts)(tool) };
     if (g.ok && g.runtimeFound && g.skillErrors.length) return { why: nz(g.skillErrors[0]!), action: 'taskquoin skills list' }; // i18n-ok: command to type
     const p = plainFailure({ agent: id, runtime: a.runtime, runtimeFound: g.runtimeFound, readOnly: readOnly.has(id), hasShell: a.runtime === 'opencode' || !!(a.capabilities['shell.run']?.length),
-      ...(g.failures[0] ? { failure: g.failures[0] } : {}), ...(g.runtimeFound ? {} : { next: nextFor(h, terminal)(a.runtime) }) });
+      ...(g.failures[0] ? { failure: g.failures[0] } : {}), ...(g.runtimeFound ? {} : { next: nextFor(h, terminal, cfg, facts)(a.runtime) }) });
     return { why: p.why, ...(p.action ? { action: p.action } : {}) };
   };
-  return { ids, gates, refused: ids.filter(id => !isReady(gates.get(id)!)), blockedWhy };
+  return { ids, gates, refused: ids.filter(id => !isReady(gates.get(id)!)), blockedWhy, signedOut };
 }
 
 const ROLE_KEY: Record<string, 'console.role.planner' | 'console.role.implementer' | 'console.role.challenger' | 'console.role.security'> =
@@ -271,14 +285,14 @@ const ROLE_KEY: Record<string, 'console.role.planner' | 'console.role.implemente
  * first), the tool's own sign-in given the terminal (`release`: the console's input paused), the gates for the check.
  */
 async function firstRun(o: { h: HostReport; root: string; surface: 'console' | 'cli'; header: boolean; choose: (m: ChoiceModel) => Promise<number>;
-  release: (f: () => Promise<number>) => Promise<number>; configure: (ai: Ai, h: HostReport) => Promise<void> }): Promise<{ outcome: SetupOutcome; h: HostReport }> {
-  let h = o.h; const home = absoluteHome();
+  release: (f: () => Promise<number>) => Promise<number>; configure: (ai: Ai, h: HostReport) => Promise<void | false> }): Promise<{ outcome: SetupOutcome; h: HostReport }> {
+  let h = o.h; let facts: Facts | undefined; const home = absoluteHome();
   const version = (tool: Tool) => loadMatrix(tool).runtimeVersion;
   const caps = detectCaps({ stdinTTY: !!process.stdin.isTTY, stdout: process.stdout, env: process.env });
   const io: SetupIO = {
     caps, surface: o.surface, out, err, write: (s) => { process.stdout.write(s); }, choose: o.choose, version,
     ...(o.header ? { header: headerLine(o.root) } : {}),
-    probe: async () => { h = await host(); return aiFacts(h); },
+    probe: async () => { h = await host(); facts = await aiFacts(h); return facts; },
     command: (tool) => {
       if (!home) return 'no-home';
       const c = installCommand(tool, h, version(tool), home);
@@ -302,9 +316,10 @@ async function firstRun(o: { h: HostReport; root: string; surface: 'console' | '
       try { cfg = readConfig(o.root); }
       catch (e) { return incomplete(t('setup.check.config', { error: nz((e as Error).message), config: CONFIG })); }
       if (cfg.agents.implementer?.runtime === 'opencode' && !testCommand(cfg)) return incomplete(t('cli.init.unknownStackOpencode', { config: CONFIG }));
-      const g = gatesNow(cfg, h, o.root, true);
+      const g = gatesNow(cfg, h, o.root, askingTerminal(), facts);
       const wf = workflowOf(cfg); const squad = ['planner', 'implementer', wf.challengers[0] ?? wf.reviewers[0] ?? 'challenger'];
       const word = (id: string): string => {
+        if (g.signedOut(id)) return t('setup.word.signin');
         const v = g.gates.get(id); const f = v?.failures[0]?.message ?? '';
         return !v || !v.runtimeFound ? t('setup.word.missing') : /bash-sandbox|file-sandbox/.test(f) ? t('setup.word.sandbox') : /capability matrix measured for/.test(f) ? t('setup.word.version')
           : /the mechanism is not measured/.test(f) ? t('setup.word.risk') : v.skillErrors.length ? t('setup.word.config') : t('setup.word.blocked');
@@ -315,6 +330,7 @@ async function firstRun(o: { h: HostReport; root: string; surface: 'console' | '
           : `${glyph('done', caps)} ${tn('cli.doctor.ready', g.ids.length)}`,
         squad: squad.map(id => (g.gates.get(id) && isReady(g.gates.get(id)!) ? { ok: true, word: '' } : { ok: false, word: word(id) })),
         sandbox: h.bashSandbox && h.fileSandbox,
+        ready: !first,
         ...(w?.action ? { fix: `  ${arrow()} ${w.action}` } : {}),
       };
     },
@@ -441,7 +457,7 @@ function codeDestinations(cfg: TaskquoinConfig): Map<string, { ids: string[]; lo
 async function cmdDoctor(details = false): Promise<number> {
   const h = await host(); const root = requireRepo(h); const cfg = loadConfig(root);
   const caps = detectCaps({ stdinTTY: !!process.stdin.isTTY, stdout: process.stdout, env: process.env });
-  const { ids, gates, refused, blockedWhy } = gatesNow(cfg, h, root, askingTerminal());
+  const { ids, gates, refused, blockedWhy } = gatesNow(cfg, h, root, askingTerminal(), await aiFacts(h));
   const sandbox = await sandboxedToolAvailable();
   const squad = squadOf(cfg.agents, (id) => gates.get(id)!, testerState(sandbox, repoStore(root), await testsIdentity(root, { headTree: async () => {
     const r = spawnSync(h.git ?? 'git', ['rev-parse', 'HEAD^{tree}'], { cwd: root, encoding: 'utf8' });
@@ -675,9 +691,21 @@ async function ctx(h0?: HostReport): Promise<{ c: CliContext; git: GitWorkspace 
   const h = h0 ?? await host(); const root = requireRepo(h); const cfg = loadConfig(root);
   if (!h.git) throw new Error(t('cli.gitMissing'));
   const store = repoStore(root);
-  const c: CliContext = { cfg, h, root, store, gate: (id) => gate(cfg, c.h, id), hookEntry: HOOK_ENTRY, out, err, next: (rt) => nextFor(c.h, askingTerminal())(rt),
+  const c: CliContext = { cfg, h, root, store, gate: (id) => gate(cfg, c.h, id), hookEntry: HOOK_ENTRY, out, err, next: (rt) => nextFor(c.h, askingTerminal(), cfg)(rt),
     caps: detectCaps({ stdinTTY: !!process.stdin.isTTY, stdout: process.stdout, env: process.env }) };
   return { c, git: new GitWorkspace({ gitBin: h.git, cwd: root, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? homedir() }, scratchDir: ensureTrustedDir(join(store.root, 'scratch')) }) };
+}
+
+async function runWithConfiguredTools(c: CliContext, git: GitWorkspace, request: string | undefined, onStart?: (id: string) => void, known?: Facts): Promise<number> {
+  return cmdRun(c, git, request, onStart, async () => {
+    const facts = known ?? await aiFacts(c.h);
+    const tool = configuredTools(c.cfg).find(tool => tool !== 'opencode' && facts.signedIn[tool] === false);
+    if (!tool) return undefined;
+    return {
+      message: t('setup.signin.later', { tool: TOOL_NAME[tool], command: SIGN_IN[tool] }),
+      hint: nextFor(c.h, askingTerminal(), c.cfg, facts)(tool),
+    };
+  });
 }
 
 /** `taskquoin doctor --tests`: the project's tests in Verify's clean room, with no agent (doctor-tests.ts). */
@@ -909,7 +937,7 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
     return f();
   };
   const cmds: ConsoleCommands = {
-    run: async (r) => { let runId: string | undefined; const code = await team.during(() => guard(() => cmdRun(c, git, r, (id) => { runId = id; })), { command: `taskquoin run "${r.split('\n')[0]}"` }); return { code, ...(runId ? { runId } : {}) }; },
+    run: async (r) => { let runId: string | undefined; const code = await team.during(() => guard(() => runWithConfiguredTools(c, git, r, (id) => { runId = id; }, facts)), { command: `taskquoin run "${r.split('\n')[0]}"` }); return { code, ...(runId ? { runId } : {}) }; },
     status: (r) => guard(() => cmdStatus(c, r)), show: (r, a) => guard(() => cmdShow(c, r, a)),
     approve: (r, g, e, as, mark) => team.during(() => guard(() => cmdApprove(c, git, r, g, e, as, undefined, mark)), { command: `taskquoin approve ${shortRun(r)} ${g}`, runId: r }),
     artifactSha: (r, a) => artifactSha(c.store, r, a),
@@ -944,15 +972,19 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
   };
   // No AI assistant can run (ADR-0022): the flow, with the config that is there kept (said in one line, with the change to make if it does not match).
   let facts = await factsNow;
+  const required = configuredTools(c.cfg);
   if (facts) cmds.setup = {
-    needed: () => !!facts && needsSetup(facts),
+    needed: () => !!facts && needsSetup(facts, required),
     run: async (ask) => {
       const r = await firstRun({ h: c.h, root: c.root, surface: 'console', header: false, choose: ask,
         release: (f) => withTerminalReleased({ rl, stdin: process.stdin, signals: process }, f),
         configure: async (ai) => {
           out(t('setup.config.kept', { config: CONFIG, agents: Object.entries(c.cfg.agents).map(([id, a]) => `${nz(id)} (${runtimeName(a.runtime)})`).join(', ') }));
           const want = ai === 'claude' ? 'claude' : 'opencode';
-          if (c.cfg.agents.implementer?.runtime !== want) out(t('setup.config.mismatch', { tool: runtimeName(want), config: CONFIG }));
+          if (c.cfg.agents.implementer?.runtime !== want) {
+            out(t('setup.config.mismatch', { tool: runtimeName(want), config: CONFIG }));
+            return false;
+          }
         } });
       c.h = r.h; facts = await aiFacts(c.h);
       return r.outcome === 'failed' ? 1 : 0;
@@ -1184,7 +1216,7 @@ async function main(): Promise<number> {
       if (values.remove) { const r = removeShortcut(shortcutEnv(LAYOUT.launcher)); out(r.message); return 0; }
       const r = installShortcut(shortcutEnv(LAYOUT.launcher), { auto: false }); (r.status === 'conflict' ? err : out)(r.message); return r.status === 'conflict' ? 1 : 0;
     }
-    case 'run': { const { c, git } = await ctx(); return cmdRun(c, git, requestFrom(positionals)); }
+    case 'run': { const { c, git } = await ctx(); return runWithConfiguredTools(c, git, requestFrom(positionals)); }
     case 'approve': {
       const { c, git } = await ctx(); const [r, g] = resolveRun(c, arg, arg2, true);
       const tty = !!process.stdin.isTTY && !!process.stdout.isTTY;
