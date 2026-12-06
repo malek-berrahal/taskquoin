@@ -7,7 +7,8 @@ import type { Caps } from '../caps.ts';
 import { paint } from '../tokens.ts';
 
 export type Mascot = 'archi' | 'bino' | 'pipo';
-export type Mood = 'working' | 'waiting' | 'done' | 'failed';
+/** `sleeping` and `thinking` come from the character sheet's poses; only the first-run flow uses them for now. */
+export type Mood = 'working' | 'waiting' | 'done' | 'failed' | 'sleeping' | 'thinking';
 
 const PALETTE: Record<string, [number, number, number]> = {
   K: [18, 18, 26], Y: [245, 195, 70], y: [210, 150, 45], O: [255, 160, 105], o: [225, 120, 75], M: [100, 240, 195], m: [55, 185, 150],
@@ -132,30 +133,56 @@ export const DESK_ROWS = 1;
 const DESK: RGB[] = [[200, 120, 104], [136, 88, 72]];
 
 /**
- * The small mascots, each centred in its slot with a one-row desk under it, on one canvas exactly `width` columns
- * wide: SPRITE_ROWS + DESK_ROWS lines. A working mascot moves with `frame` (Bino types, Pipo's pipe smokes).
+ * The character sheet's bubbles (owner, 2026-12-06), drawn as pixels at x = sprite width − 3 in the rows kept above the
+ * head: zzz (sleeping, it moves one pixel on odd frames), a speech bubble (thinking), a green ✔ (done), a red ✖ (failed).
  */
-export function spriteRow(slots: Slot[], width: number, caps: Caps, frame = 0): string[] {
+const BUBBLES: Partial<Record<Mood, { px: string[]; colors: Record<string, RGB> }>> = {
+  sleeping: { colors: { z: [184, 179, 230] }, px: ['.......zzz', '........z.', '.......zzz', '..........', '...zz.....', '....z.....', '...zz.....'] },
+  thinking: { colors: { W: [238, 241, 248], K: [18, 18, 26] }, px: ['.WWWWWWWWW.', 'WWWWWWWWWWW', 'WWKWWKWWKWW', 'WWWWWWWWWWW', '.WWWWWWWWW.', '..WW.......', '.W.........'] },
+  done: { colors: { G: [63, 184, 113], W: [255, 255, 255] }, px: ['..GGGGG..', '.GGGGGGG.', 'GGGGGGGWG', 'GGGGGGWGG', 'GWGGGWGGG', 'GGWGWGGGG', '.GGWGGGG.', '..GGGGG..'] },
+  failed: { colors: { R: [229, 72, 77], W: [255, 255, 255] }, px: ['..RRRRR..', '.RRRRRRR.', 'RRWRRRWRR', 'RRRWRWRRR', 'RRRRWRRRR', 'RRRWRWRRR', '.RWRRRWR.', '..RRRRR..'] },
+};
+/** The terminal rows kept above a sprite for its bubble (8 pixels), whatever the mood: the layout never jumps. */
+export const BUBBLE_ROWS = 4;
+/** How far a bubble reaches right of its sprite, in cells (the widest bubble starts 3 cells inside it). */
+export const BUBBLE_REACH = Math.max(...Object.values(BUBBLES).map(b => b!.px[0]!.length)) - 3;
+
+/**
+ * The small mascots, each centred in its slot, on one canvas exactly `width` columns wide: SPRITE_ROWS lines, plus
+ * DESK_ROWS for a desk under each (unless `desk` is false), plus BUBBLE_ROWS above for the bubbles (`bubbles`).
+ * A working mascot moves with `frame` (Bino types, Pipo's pipe smokes); `lift` raises every sprite by that many pixels.
+ */
+export function spriteRow(slots: Slot[], width: number, caps: Caps, frame = 0, o: { bubbles?: boolean; desk?: boolean; lift?: number } = {}): string[] {
   if (!pixelArt(caps) || width <= 0) return [];
-  const H = SPRITE_ROWS * 2;
-  const grid: Grid = Array.from({ length: H + DESK_ROWS * 2 }, () => new Array<RGB | undefined>(width).fill(undefined));
+  const H = SPRITE_ROWS * 2; const top = o.bubbles ? BUBBLE_ROWS * 2 : 0; const desk = o.desk === false ? 0 : DESK_ROWS * 2;
+  const grid: Grid = Array.from({ length: top + H + desk }, () => new Array<RGB | undefined>(width).fill(undefined));
+  const put = (x: number, y: number, col: RGB | undefined): void => { if (col && x >= 0 && x < width && y >= 0) grid[y]![x] = col; };
   for (const s of slots) {
     const px = pose(s.mascot, s.mood === 'working' ? frame : 0); const w = spriteWidth(s.mascot); const x = s.x + Math.max(0, Math.floor((s.width - w) / 2));
-    px.forEach((row, r) => [...row].forEach((ch, c) => { const col = PALETTE[ch]; if (col && x + c < width) grid[r]![x + c] = col; }));
-    for (let c = Math.max(s.x, x - 3); c < Math.min(s.x + s.width, x + w + 3, width); c++) { grid[H]![c] = DESK[0]; grid[H + 1]![c] = DESK[1]; }
+    px.forEach((row, r) => [...row].forEach((ch, c) => put(x + c, top - (o.lift ?? 0) + r, PALETTE[ch])));
+    if (desk) for (let c = Math.max(s.x, x - 3); c < Math.min(s.x + s.width, x + w + 3, width); c++) { grid[top + H]![c] = DESK[0]; grid[top + H + 1]![c] = DESK[1]; }
+    const b = o.bubbles ? BUBBLES[s.mood] : undefined;
+    const dy = s.mood === 'sleeping' ? frame % 2 : 0;
+    b?.px.forEach((row, r) => [...row].forEach((ch, c) => put(x + w - 3 + c, dy + r, b.colors[ch])));
   }
   return blocks(grid, caps);
 }
 
+/** A mascot's name in its body colour (the sprite's own pixels where they show, its token otherwise). */
+export function tint(m: Mascot, text: string, caps: Caps): string {
+  return pixelArt(caps) ? `${sgr(38, PALETTE[BODY[m]]!, caps)}${text}\x1b[39m` : paint(TOKEN[m], text, caps);
+}
+const BODY: Record<Mascot, string> = { archi: 'O', bino: 'M', pipo: 'V' };
+
 const FACES: Record<Mascot, Record<Mood, string>> = {
-  archi: { working: '[=](o_o)', waiting: '[=](-_-) zzz', done: '[=](^_^)', failed: '[=](>_<)' },
-  bino: { working: '[O-O] tac tac', waiting: '[O-O] zzz', done: '[^O^]', failed: '[x_x]' },
-  pipo: { working: '(-_-)=o ~', waiting: '(-_-)=o zzz', done: '(^_^)=o', failed: '(-_o)=o' },
+  archi: { working: '[=](o_o)', waiting: '[=](-_-) zzz', done: '[=](^_^)', failed: '[=](>_<)', sleeping: '[=](-_-) zzz', thinking: '[=](o_o) …' },
+  bino: { working: '[O-O] tac tac', waiting: '[O-O] zzz', done: '[^O^]', failed: '[x_x]', sleeping: '[O-O] zzz', thinking: '[O-O] …' },
+  pipo: { working: '(-_-)=o ~', waiting: '(-_-)=o zzz', done: '(^_^)=o', failed: '(-_o)=o', sleeping: '(-_-)=o zzz', thinking: '(-_-)=o …' },
 };
 const TOKEN: Record<Mascot, 'orange' | 'mint' | 'violet'> = { archi: 'orange', bino: 'mint', pipo: 'violet' };
 
 /** A one-line text face for terminals without pixel art (ASCII, coloured when the caps allow). */
-export const face = (m: Mascot, mood: Mood, caps: Caps): string => paint(TOKEN[m], FACES[m][mood], caps);
+export const face = (m: Mascot, mood: Mood, caps: Caps): string => paint(TOKEN[m], caps.charset === 'ascii' ? FACES[m][mood].replace('…', '...') : FACES[m][mood], caps);
 /** The mascot's colour token, for its name. */
 export const mascotToken = (m: Mascot): 'orange' | 'mint' | 'violet' => TOKEN[m];
 /** Which mascot an agent gets: the planner Archi, the implementer Bino, every critic or reviewer Pipo. */

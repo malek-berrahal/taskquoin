@@ -77,7 +77,7 @@ export function onSquadEvent(s0: SquadState, e: Record<string, unknown>, now: nu
 }
 
 const STATUSES = ['running', 'waiting-approval', 'completed', 'failed', 'needs-human', 'interrupted'];
-const STATE_OF: Record<Mood, StateName> = { working: 'running', waiting: 'pending', done: 'done', failed: 'failed' };
+const STATE_OF: Record<Mood, StateName> = { working: 'running', waiting: 'pending', done: 'done', failed: 'failed', sleeping: 'pending', thinking: 'pending' };
 
 /** The office's model from the squad's state: three desks — the planner, the implementer, and the critic at work (or the last one that was). */
 export function officeOfSquad(s: SquadState, ctx: SquadContext, now: number): OfficeModel {

@@ -107,9 +107,13 @@ export function defaultConfig(stack: Stack, tools: InstalledTools = { claude: tr
     connectors: {},
     memory: { claudeMem: { enabled: true } },
   };
-  // OpenCode only (project B step 1): every role on OpenCode, the implementer without commands — Taskquoin runs the tests.
+  // OpenCode without Claude Code (project B step 1): the planner and the implementer on OpenCode, the implementer without
+  // commands — Taskquoin runs the tests; the challenger stays on Codex when it is there (ChatGPT / Codex, ADR-0022).
   if (tools.claude || !tools.opencode) return c;
-  for (const a of Object.values(c.agents)) { a.runtime = 'opencode'; a.model = OPENCODE_DEFAULT_MODEL; delete a.capabilities['shell.run']; }
+  for (const [id, a] of Object.entries(c.agents)) {
+    if (id === 'challenger' && tools.codex) continue;
+    a.runtime = 'opencode'; a.model = OPENCODE_DEFAULT_MODEL; delete a.capabilities['shell.run'];
+  }
   return { ...c, ...(tests[0] ? { verify: { inherit: [], command: tests[0] } } : {}) };
 }
 

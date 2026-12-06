@@ -72,6 +72,11 @@ export interface ConsoleCommands {
    * completed: nothing.
    */
   end?(run: string, choose?: (m: ChoiceModel) => Promise<number>): Promise<number>;
+  /**
+   * The first-run flow (ai-setup.ts, ADR-0022): `needed` while no AI assistant can run; `run` goes through it with the
+   * console's own choice question. Offered after the header, and instead of "Start this run?" while it is needed.
+   */
+  setup?: { needed(): boolean; run(choose: (m: ChoiceModel) => Promise<number>): Promise<number> };
 }
 /** Where the approval screen is drawn when the caller gives no terminal facts: no colour, UTF-8, 80 columns. */
 const PLAIN: Caps = { interactive: false, cursor: false, colorDepth: 0, charset: 'utf8', theme: 'dark', motion: false, plain: false, columns: 80, rows: 24 };
@@ -387,6 +392,8 @@ export function consoleKeyBar(waiting: { gate: 'plan' | 'commit' } | undefined, 
 export interface ConsoleStart {
   /** `taskquoin "<request>"`: asked first, behind the "Start this run?" question (whose default starts nothing). */
   request?: string;
+  /** The first-run flow just ran in this process (`taskquoin` with no config): not offered again at start, only before a run. */
+  setupDone?: boolean;
 }
 
 export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: string, caps: Caps = PLAIN, start: ConsoleStart = {}): Promise<number> {
@@ -589,7 +596,15 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
     return undefined;
   };
 
+  /** « Set one up now? » (Yes… opens the flow, Esc is Later); true when an AI assistant can run afterwards. */
+  const offerSetup = async (): Promise<boolean> => {
+    if ((await choose({ question: t('setup.ask'), options: [t('setup.ask.yes'), t('setup.later.option')], initial: 0, cancel: 1 })) !== 0) return false;
+    track(await cmd.setup!.run(choose));
+    return !cmd.setup!.needed();
+  };
+
   if (banner) io.out(banner);
+  if (cmd.setup?.needed() && !start.setupDone) await offerSetup();
   io.out(t('console.welcome'));
   if (start.request?.trim()) { carry = start.request.trim(); io.out(promptFor() + nz(carry)); }
   for (;;) {
@@ -613,7 +628,9 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
       io.out(t('console.asCommand', { command: nz(text) }));
     }
     if (!text.startsWith('/')) {
-      // Free text is a request: it starts a run only after a question whose default is No (Enter alone starts nothing).
+      // Free text is a request: it starts a run only after a question whose default is No (Enter alone starts nothing),
+      // and never while no AI assistant can run (the setup is offered instead).
+      if (cmd.setup?.needed() && !(await offerSetup())) continue;
       const pick = await choose({ question: t('console.startRun'), options: [t('choice.no'), t('choice.yes')], initial: 0, cancel: 0 });
       if (pick === 1 && (await startRun(text)) === 'eof') return exit();
       continue;

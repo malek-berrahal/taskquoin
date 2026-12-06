@@ -45,7 +45,6 @@
   "cli.init.detected": "ℹ AI मिला: {list} — {config} में कमेंट के रूप में सुझाया गया; इस्तेमाल के लिए कमेंट हटाएँ (तब इस प्रोजेक्ट का कोड उन्हें भेजा जाएगा)",
   "cli.init.noProvider": "कोई नहीं, चलाएँ: taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ केवल OpenCode: मॉडल {config} में चुनें (agents.*.model, provider/model प्रारूप) — जुड़े प्रोवाइडर: {providers}",
-  "cli.init.needImplementer": "⚠ implementer के लिए Claude Code या OpenCode चाहिए: रन शुरू करने के लिए Claude Code या OpenCode इंस्टॉल करें",
   "cli.init.claudeOnly": "ℹ केवल Claude Code: समीक्षक भी Claude है (implementer वाला ही मॉडल) — यदि कोई AI मिला हो तो स्वतंत्र जज कमेंट के रूप में सुझाया जाता है",
   "cli.init.next": "आगे: taskquoin doctor",
   "cli.gate.agent": "एजेंट {id} ({runtime})",

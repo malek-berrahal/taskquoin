@@ -47,7 +47,6 @@
   "cli.init.detected": "ℹ Обнаружены ИИ: {list} — предложены в виде комментариев в {config}; раскомментируйте их, чтобы использовать (код этого проекта будет им отправляться)",
   "cli.init.noProvider": "нет, выполните: taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ Только OpenCode: выберите модель в {config} (agents.*.model, формат провайдер/модель) — подключённые провайдеры: {providers}",
-  "cli.init.needImplementer": "⚠ исполнителю нужен Claude Code или OpenCode: установите Claude Code или OpenCode, чтобы запускать раны",
   "cli.init.claudeOnly": "ℹ Только Claude Code: рецензент тоже Claude (та же модель, что и у исполнителя) — независимый судья предлагается в комментарии, если был обнаружен ИИ",
   "cli.init.next": "Далее: taskquoin doctor",
   "cli.gate.agent": "Агент {id} ({runtime})",

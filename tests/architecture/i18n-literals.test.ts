@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const root = new URL('../../', import.meta.url).pathname;
-const FILES = ['apps/cli/src/console.ts', 'apps/cli/src/main.ts', 'apps/cli/src/shortcut.ts', 'apps/cli/src/workflow-cli.ts', 'apps/cli/src/skills-cli.ts'];
+const FILES = ['apps/cli/src/ai-setup.ts', 'apps/cli/src/console.ts', 'apps/cli/src/main.ts', 'apps/cli/src/shortcut.ts', 'apps/cli/src/workflow-cli.ts', 'apps/cli/src/skills-cli.ts'];
 const CALL = /(?:\bio\.out|\bio\.err|\bout|\berr|\bfail|\bwrite|\bask)\(|\bnew Error\(/;
 const LITERAL = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
 const TWO_WORDS = /[\p{L}]{2,}\s+[\p{L}]{2,}/u;

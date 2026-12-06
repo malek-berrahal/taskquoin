@@ -5,6 +5,8 @@
 const fs = require('fs');
 const args = process.argv.slice(2);
 if (args.includes('--version')) { process.stdout.write('2.1.327 (Claude Code)\n'); process.exit(0); }
+// A signed-in Claude Code (the first-run flow asks `claude auth status`: exit 0 = signed in; no secret is printed)
+if (args[0] === 'auth' && args[1] === 'status') { process.stdout.write('{"loggedIn": true}\n'); process.exit(0); }
 const at = (f) => args[args.indexOf(f) + 1];
 const emit = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 let stdin = ''; process.stdin.on('data', d => (stdin += d)); process.stdin.on('end', () => {
