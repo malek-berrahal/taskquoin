@@ -10,7 +10,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { choiceAnswer, choiceKey, choiceStart, choiceSummary, choiceTyped, drawChoice, renderChoice, type ChoiceKey, type ChoiceModel } from '../src/tui/components/choice.ts';
+import { choiceAnswer, choiceKey, choiceStart, choiceSummary, choiceTyped, drawChoice, FRAME_MS, redrawChoice, renderChoice, type ChoiceKey, type ChoiceModel } from '../src/tui/components/choice.ts';
 import { askChoice, SETTLE_MS, type ChoiceIO } from '../src/choice-prompt.ts';
 import { displayWidth } from '../src/i18n/width.ts';
 import { caps, LANGS, SGR, withLang } from './support/tui-fixtures.ts';
@@ -105,7 +105,10 @@ function fakeIO(typedLine?: string) {
     setRawMode: (on) => { raw.push(on); },
     onData: (f) => { feed = f; return () => { feed = undefined; off++; }; },
     askLine: async (q) => { written.push(q); return typedLine; },
-    timers: { setTimeout: ((f: () => void, ms: number) => { const t = { at: now + ms, f }; pending.push(t); return t; }) as never, clearTimeout: ((t: unknown) => { const i = pending.indexOf(t as never); if (i >= 0) pending.splice(i, 1); }) as never },
+    timers: { setTimeout: ((f: () => void, ms: number) => { const t = { at: now + ms, f }; pending.push(t); return t; }) as never, clearTimeout: ((t: unknown) => { const i = pending.indexOf(t as never); if (i >= 0) pending.splice(i, 1); }) as never,
+      // an interval re-arms itself after each run, until cleared
+      setInterval: ((f: () => void, ms: number) => { const t = { at: now + ms, f: () => { t.at += ms; pending.push(t); f(); } }; pending.push(t); return t; }) as never,
+      clearInterval: ((t: unknown) => { const i = pending.indexOf(t as never); if (i >= 0) pending.splice(i, 1); }) as never },
   };
   /** Lets `ms` pass: the timers due fire in order. */
   const tick = (ms: number): void => { now += ms; for (;;) { const due = pending.filter((t) => t.at <= now).sort((a, b) => a.at - b.at)[0]; if (!due) return; pending.splice(pending.indexOf(due), 1); due.f(); } };
@@ -126,6 +129,35 @@ test('askChoice: the question is drawn after the input settled; the arrows move,
   assert.equal(f.offs(), 1, 'the input is released');
   assert.ok(f.text().endsWith('\x1b[4A\x1b[1G\x1b[J  Start this run? › Yes\n'), 'the question folds into one line');
   assert.deepEqual(liveBytes(f.text()), []);
+});
+
+test('askChoice with lines above (the first-run squad): drawn with the question; a frame rewrites only the lines that changed, `frames` frames then still; no frame without motion', async () => {
+  const m: ChoiceModel = { ...START, above: (at, frame) => [`squad ${at}`, `frame ${frame}`], frames: 3 };
+  const f = fakeIO();
+  const p = askChoice(m, caps({ columns: 80, colorDepth: 0, motion: true }), f.io);
+  f.tick(SETTLE_MS);
+  assert.match(f.text(), /^squad 0\nframe 0\n {2}Start this run\?\n/);
+  let n = f.written.length;
+  f.tick(FRAME_MS);
+  const frame1 = f.written.slice(n).join('');
+  assert.ok(frame1.startsWith('\x1b[5A\x1b[1Gframe 1\x1b[K\n  Start this run?\x1b[K\n'), JSON.stringify(frame1));
+  assert.ok(!frame1.includes('squad') && !frame1.includes('\x1b[J'), 'from the first changed line down, nothing erased');
+  f.tick(FRAME_MS * 5); n = f.written.length; f.tick(FRAME_MS * 5);
+  assert.match(f.text(), /frame 2/); assert.doesNotMatch(f.text(), /frame 3/, 'frames − 1 ticks, then still');
+  assert.equal(f.written.length, n, 'the interval is cleared');
+  f.key('\x1b[B');
+  assert.match(f.written.at(-1)!, /^\x1b\[6A\x1b\[1G\x1b\[Jsquad 1\n/, 'a key redraws everything');
+  f.key('\r');
+  assert.equal(await p, 1);
+  assert.ok(f.text().endsWith('\x1b[6A\x1b[1G\x1b[J  Start this run? › Yes\n'), 'the squad folds away with the question');
+  assert.deepEqual(liveBytes(f.text()), []);
+  const still = fakeIO();
+  const q = askChoice(m, caps({ columns: 80, colorDepth: 0, motion: false }), still.io);
+  still.tick(SETTLE_MS); const k = still.written.length; still.tick(FRAME_MS * 3);
+  assert.equal(still.written.length, k, 'reduced motion: no frame');
+  still.key('\x1b'); still.tick(1000); await q;
+  assert.equal(redrawChoice(['a', 'b'], ['a', 'b']), '', 'nothing changed, nothing written');
+  assert.equal(redrawChoice(['a'], ['a', 'b']), drawChoice(['a', 'b'], 1), 'another height: a full redraw');
 });
 
 test('askChoice: keys typed BEFORE the question never answer it; a paste with Enter moves the highlight and answers nothing', async () => {

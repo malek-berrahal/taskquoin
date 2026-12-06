@@ -178,9 +178,9 @@ test('banner: the V2 home — the quoin mark, no TASK art and no slogan, the squ
     const plain = renderBanner(homeOf(squad), { ...CAPS, colorDepth: 0 });
     assert.match(plain, /^Taskquoin 2026\.11\.1 · shop-api \(main\)/m);
     assert.doesNotMatch(plain, /████████╗|Q U O I N|Let's build something awesome/);
-    assert.match(plain, /^● Architect\s+READY$/m);
-    assert.match(plain, /^◐ Reviewer\s+READY\s+risque accepté$/m);
-    assert.match(plain, /^○ Tester\s+NOT READY\s+bubblewrap absent$/m);
+    assert.match(plain, /^● Architect\s+PRÊT$/m);
+    assert.match(plain, /^◐ Reviewer\s+PRÊT\s+risque accepté$/m);
+    assert.match(plain, /^○ Tester\s+PAS PRÊT\s+bubblewrap absent$/m);
     assert.doesNotMatch(plain, /\x1b\[/, 'no escape codes without colour');
     const colored = renderBanner(homeOf(squad), CAPS);
     assert.match(colored, /\x1b\[38;2;/, 'truecolor escapes');
@@ -248,7 +248,7 @@ test('logo animation: the quoin rows are revealed left to right in under 0.9 s; 
   assert.ok(slept > 0 && slept <= 900, `${slept} ms in total`);
 });
 
-test('squad: api judges get their real line — role from the id, provider shown, NOT READY with the short reason', async () => {
+test('squad: api judges get their real line — role from the id, provider shown, not ready (PAS PRÊT) with the short reason', async () => {
   await inLang('fr', async () => {
     const { squadOf, renderBanner } = await import('../src/console.ts');
     const agents = { planner: { runtime: 'claude' }, implementer: { runtime: 'claude' }, challenger: { runtime: 'codex' }, security: { runtime: 'api', provider: 'deepseek' } };
@@ -256,9 +256,9 @@ test('squad: api judges get their real line — role from the id, provider shown
       ? { ok: false, runtimeFound: true, acceptedRisks: [], failures: [{ message: 'DEEPSEEK_API_KEY absente — définissez-la dans votre environnement' }] }
       : { ok: true, runtimeFound: true, acceptedRisks: id === 'challenger' ? [{ capability: 'connector.write' }] : [], failures: [] });
     const text = renderBanner(homeOf(squadOf(agents, gateOf, true)), CAPS).replace(/\x1b\[[0-9;]*m/g, '');
-    assert.match(text, /^  ○ Security\s+security · api:deepseek\s+NOT READY\s+DEEPSEEK_API_KEY absente$/m);
-    assert.match(text, /^  ◐ Reviewer\s+challenger · codex\s+READY\s+risque accepté : connector\.write$/m);
-    assert.match(text, /● Tester\s+verify · bubblewrap\s+READY/);
+    assert.match(text, /^  ○ Security\s+security · api:deepseek\s+PAS PRÊT\s+DEEPSEEK_API_KEY absente$/m);
+    assert.match(text, /^  ◐ Reviewer\s+challenger · codex\s+PRÊT\s+risque accepté : connector\.write$/m);
+    assert.match(text, /● Tester\s+verify · bubblewrap\s+PRÊT/);
   });
 });
 
@@ -851,4 +851,34 @@ test('where the reader cannot open (a script, plain mode, a small terminal): /pl
   await s.done;
   assert.ok(s.out.includes('Showing plan as plain text: the reader needs a terminal of at least 40 × 12.'), s.out.join('\n'));
   assert.deepEqual(s.calls, ['run:x', `show:${RUN_B}:plan`, `approve:${RUN_B}:plan:${HASH.slice(0, 12)}:alice (via taskquoin console)`]);
+});
+
+test('first run (ADR-0022): with no AI assistant ready the setup is offered after the header and instead of "Start this run?"; not again at start right after the flow', async () => {
+  const setup = (ready: { now: boolean }) => ({ needed: () => !ready.now, run: async () => { ready.now = true; return 0; } });
+  const asked = (p: ReturnType<typeof picker>) => p.asked.map(m => m.question);
+  // Esc (Later) at start, then a request: asked again, never "Start this run?", nothing runs
+  const later = picker([]);
+  const s1 = session(['Add a sum function', '/quit'], { setup: setup({ now: false }) }, { choose: later.choose }); await s1.done;
+  assert.deepEqual(asked(later), ['No AI assistant is ready. Set one up now?', 'No AI assistant is ready. Set one up now?']);
+  assert.deepEqual(s1.calls, []);
+  // Yes… runs the flow; once it is ready the request gets its usual question
+  const yes = picker([0, 1]);
+  const s2 = session(['Add a sum function', '/quit'], { setup: setup({ now: false }) }, { choose: yes.choose }); await s2.done;
+  assert.deepEqual(asked(yes), ['No AI assistant is ready. Set one up now?', 'Start this run?']);
+  assert.deepEqual(s2.calls, ['run:Add a sum function']);
+  // `taskquoin` just ran the flow and the user chose Later: the console does not ask again at start, only before a run
+  const after = picker([]);
+  const s3 = session(['Add a sum function', '/quit'], { setup: setup({ now: false }) }, { choose: after.choose }, { setupDone: true }); await s3.done;
+  assert.deepEqual(asked(after), ['No AI assistant is ready. Set one up now?']);
+  assert.deepEqual(s3.calls, []);
+});
+
+test('/run offers setup before dispatching a request when the configured assistant is signed out', async () => {
+  const later = picker([]);
+  const s = session(['/run Add a sum function', '/quit'], {
+    setup: { needed: () => true, run: async () => assert.fail('setup was declined') },
+  }, { choose: later.choose }, { setupDone: true });
+  await s.done;
+  assert.deepEqual(later.asked.map(m => m.question), ['No AI assistant is ready. Set one up now?']);
+  assert.deepEqual(s.calls, []);
 });

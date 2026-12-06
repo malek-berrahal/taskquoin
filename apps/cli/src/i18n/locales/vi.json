@@ -44,7 +44,6 @@
   "cli.init.detected": "ℹ Phát hiện AI: {list} — được đề xuất dưới dạng chú thích trong {config}; bỏ chú thích để dùng (khi đó mã của dự án này sẽ được gửi đến chúng)",
   "cli.init.noProvider": "không có, hãy chạy: taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ Chỉ có OpenCode: chọn model trong {config} (agents.*.model, định dạng provider/model) — provider đã kết nối: {providers}",
-  "cli.init.needImplementer": "⚠ implementer cần Claude Code hoặc OpenCode: hãy cài Claude Code hoặc OpenCode để bắt đầu run",
   "cli.init.claudeOnly": "ℹ Chỉ có Claude Code: reviewer cũng là Claude (cùng model với implementer) — một giám khảo độc lập được đề xuất dưới dạng chú thích nếu phát hiện có AI",
   "cli.init.next": "Tiếp theo: taskquoin doctor",
   "cli.gate.agent": "Agent {id} ({runtime})",

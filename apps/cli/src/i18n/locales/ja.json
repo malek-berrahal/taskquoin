@@ -44,7 +44,6 @@
   "cli.init.detected": "ℹ AI を検出：{list} — {config} にコメントとして提案しました。コメントを外すと使用できます（その場合、このプロジェクトのコードが送信されます）",
   "cli.init.noProvider": "なし。次を実行してください：taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ OpenCode のみ：{config} でモデルを選択してください（agents.*.model、provider/model 形式）— 接続済みのプロバイダー：{providers}",
-  "cli.init.needImplementer": "⚠ 実装担当には Claude Code または OpenCode が必要です：実行を始めるには Claude Code か OpenCode をインストールしてください",
   "cli.init.claudeOnly": "ℹ Claude Code のみ：レビュアーも Claude です（実装担当と同じモデル）— AI を検出した場合は、独立した審査役をコメントとして提案します",
   "cli.init.next": "次のステップ：taskquoin doctor",
   "cli.gate.agent": "エージェント {id}（{runtime}）",

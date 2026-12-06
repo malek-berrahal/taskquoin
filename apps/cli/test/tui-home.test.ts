@@ -244,14 +244,15 @@ test('every state keeps its word and its glyph at every width: READY / NOT READY
   }
 });
 
-test('the French screen speaks French except the brand: labels, summary and notes translated, READY and NOT READY unchanged', () => {
+test('the French screen speaks French except the brand: labels, summary, notes and READY / NOT READY translated (owner, 2026-12-06)', () => {
   setLanguage('fr');
   try {
     const text = renderHome(model(), caps()).map(strip).join('\n');
     assert.match(text, /Dépôt +~\/shop-api +main · arbre propre/);
     assert.match(text, /agents prêts : 1 sur 3 · Verify prêt/);
-    assert.match(text, /NOT READY +non mesuré \(certifié 2\.1\.327\)/);
-    assert.match(text, /READY +risque accepté : connector\.write/);
+    assert.match(text, /PAS PRÊT +non mesuré \(certifié 2\.1\.327\)/);
+    assert.match(text, /PRÊT +risque accepté : connector\.write/);
+    assert.doesNotMatch(text, /READY/);
     assert.match(text, /YOUR AI DEV SQUAD/);
   } finally { setLanguage('en'); }
 });

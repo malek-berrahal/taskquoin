@@ -15,7 +15,7 @@ import { API_RUNTIME_VERSION } from '@taskquoin/runtime-api';
 import { failureDigest, isReady, isRealDate, pendingApproval, prepareRun, projectRun, type GateResult, type OwnerException, type RunState } from '@taskquoin/application';
 import { defaultConfig, keyEnvName, KNOWN_KEY_VARS, MAX_CONFIG_BYTES, parseConfig, testCommand, providerOf, renderConfig, workflowOf, type Stack, type TaskquoinConfig } from '@taskquoin/config';
 import { findOnPath, probeHost, probeOllama, type HostReport } from '@taskquoin/host-probe';
-import { connectedProviders, connectEnv, LOCAL_PROVIDERS, LOGIN_ARGS, MEASURED_CONNECTIONS, measuredHosts, OPENCODE_VERSION, userOpenCodeDirs, userOpenCodePaths } from '@taskquoin/runtime-opencode';
+import { CHATGPT_LOGIN, connectedProviders, connectEnv, LOCAL_PROVIDERS, LOGIN_ARGS, MEASURED_CONNECTIONS, measuredHosts, OPENCODE_VERSION, userOpenCodeDirs, userOpenCodePaths } from '@taskquoin/runtime-opencode';
 import { ensureTrustedDir, listRuns, loadRiskAcceptances, loadRunState, openRepoStoreReadOnly, readEvents, repoStore, saveRiskAcceptance, stateBase, type RepoStore } from '@taskquoin/store-fs';
 import { codexSandboxFor } from '@taskquoin/runtime-codex';
 import { ClaudeMemMemory } from '@taskquoin/memory-claude-mem';
@@ -26,7 +26,8 @@ import { jsonOut, n as nz, nLog } from './tui/neutral.ts';
 import { animateLogo, completeCommand, consoleSurface, drawBelow, lineReader, menuAfter, menuKey, menuStart, paintMenu, runConsole, slashMenuView, squadOf, withTerminalReleased, type ConsoleCommands, type ConsoleIO, type ConsoleStart, type SquadMember } from './console.ts';
 import { askChoice, nodeChoiceIO } from './choice-prompt.ts';
 import { doctorTests, phpunitCommands, phpunitSuggestionLines, testerState, testsIdentity } from './doctor-tests.ts';
-import { choiceKey, choiceStart, drawChoice, renderChoice, type ChoiceKey, type ChoiceModel } from './tui/components/choice.ts';
+import { choiceKey, choiceStart, drawChoice, FRAME_MS, redrawChoice, renderChoice, type ChoiceKey, type ChoiceModel } from './tui/components/choice.ts';
+import { aiSetup, needsSetup, nextStep, SIGN_IN, TOOL_NAME, type Ai, type Facts, type SetupIO, type SetupOutcome, type Tool } from './ai-setup.ts';
 import { glyph, paint, stateToken } from './tui/tokens.ts';
 import { clip } from './tui/text.ts';
 import { sandboxedToolAvailable } from '@taskquoin/local-tool';
@@ -53,7 +54,7 @@ import { approveByReading, enterGuard, type Gate, type ReadMark } from './approv
 import { canView, cmdView, readLine, resultWriter, spawnView, type Reading } from './view-cli.ts';
 import { askConfirm, askWordLine } from './word-prompt.ts';
 import { processSignals } from './tui/screen.ts';
-import { cmdUpgrade, type UpgradeEnv } from './upgrade-cli.ts';
+import { cmdUpgrade, installCommand, type UpgradeEnv } from './upgrade-cli.ts';
 import { fetchLatest } from './upgrade-check.ts';
 import { absoluteHome } from './home.ts';
 import { savePreferences } from './preferences.ts';
@@ -92,11 +93,17 @@ function requireRepo(h: HostReport): string {
 /** git user.name of the repository (the default approver), or undefined. */
 function gitUserName(): string | undefined { const r = spawnSync('git', ['config', 'user.name'], { encoding: 'utf8' }); return (r.stdout ?? '').trim() || undefined; }
 
-function loadConfig(root: string): TaskquoinConfig {
+function readConfig(root: string): TaskquoinConfig {
   const p = join(root, CONFIG);
-  if (!existsSync(p)) { err(t('cli.configMissing', { config: CONFIG })); process.exit(1); }
-  if (statSync(p).size > MAX_CONFIG_BYTES) { err(t('cli.configTooLarge', { config: CONFIG })); process.exit(1); }
-  try { return parseConfig(readFileSync(p, 'utf8')); } catch (e) { err(`taskquoin: ${nz((e as Error).message)}`); process.exit(1); } // i18n-ok: the message comes from the config parser (domain text)
+  if (!existsSync(p)) throw new Error(t('cli.configMissing', { config: CONFIG }));
+  if (statSync(p).size > MAX_CONFIG_BYTES) throw new Error(t('cli.configTooLarge', { config: CONFIG }));
+  try { return parseConfig(readFileSync(p, 'utf8')); }
+  catch (e) { throw new Error(`taskquoin: ${nz((e as Error).message)}`); } // i18n-ok: config parser message
+}
+
+function loadConfig(root: string): TaskquoinConfig {
+  try { return readConfig(root); }
+  catch (e) { err((e as Error).message); process.exit(1); }
 }
 
 function gate(cfg: TaskquoinConfig, h: HostReport, agentId: string, store: RepoStore = repoStore(h.gitRoot!)): GateResult & { runtimeFound: boolean } {
@@ -123,6 +130,7 @@ function gate(cfg: TaskquoinConfig, h: HostReport, agentId: string, store: RepoS
     // Taskquoin's own OpenCode connection (spec §5.2) must hold the model's provider — checked without reading any secret.
     const provider = providerOf(a.model!); const conn = connectedProviders(userOpenCodePaths()).find(p => p.id === provider);
     const refuse = (message: string) => ({ ...g, ok: false, ticket: undefined, failures: [...g.failures, { capability: 'net.egress' as const, class: 'UNSUPPORTED' as const, message }] });
+    if (agentId === 'implementer' && !testCommand(cfg)) return refuse(t('cli.init.unknownStackOpencode', { config: CONFIG }));
     if (!conn) return refuse(english('cli.opencode.notConnected', { provider }));
     // Only measured provider/sign-in pairs are certified: their hosts are known (spec §5.4, final review C1).
     if (!measuredHosts(provider, conn.type)) return refuse(english('cli.opencode.unmeasured', { provider, type: conn.type, version: OPENCODE_VERSION, measured: MEASURED_CONNECTIONS.join(', ') }));
@@ -130,36 +138,223 @@ function gate(cfg: TaskquoinConfig, h: HostReport, agentId: string, store: RepoS
   return g;
 }
 
-async function cmdInit(yes = false, o: { next?: boolean } = {}): Promise<number> {
+/** A terminal where the first-run flow may ask (never with --yes, in a pipe or in CI: they get the exact commands). */
+const askingTerminal = (yes = false): boolean => !!process.stdin.isTTY && !!process.stdout.isTTY && !yes && !process.env.CI;
+
+// The foreground process group receives Ctrl+C. Keep Taskquoin alive while the child owns the terminal.
+async function withChildSigint<T>(run: () => Promise<T>): Promise<T> {
+  const ignore = () => {};
+  process.on('SIGINT', ignore);
+  try { return await run(); }
+  finally { process.off('SIGINT', ignore); }
+}
+
+async function cmdInit(yes = false, o: { next?: boolean; surface?: 'console' | 'cli' } = {}): Promise<number> {
   const h = await host(); const root = requireRepo(h);
   const p = join(root, CONFIG);
   // An existing config is never overwritten and that is not an error: the file is kept, the onboarding still runs
   // (a repository initialised before it existed, or `taskquoin init` typed again to finish it).
   if (existsSync(p)) { out(t('cli.init.exists', { config: CONFIG })); await onboard(h, root, yes); if (o.next !== false) out(t('cli.init.next')); return 0; }
+  // No AI assistant can run (ADR-0022): choose one, install it, sign in — then this init writes the config for that choice.
+  if (askingTerminal(yes) && needsSetup(await aiFacts(h))) {
+    const caps = detectCaps({ stdinTTY: true, stdout: process.stdout, env: process.env });
+    const r = await firstRun({ h, root, surface: o.surface ?? 'cli', header: true, choose: (m) => askChoice(m, caps, nodeChoiceIO(process.stdin, process.stdout, askStdin)),
+      release: withChildSigint, configure: (ai, h2) => writeInit(h2, root, false, { claude: ai === 'claude', codex: ai === 'chatgpt', opencode: ai === 'chatgpt' }) });
+    return r.outcome === 'failed' ? 1 : 0;
+  }
+  await writeInit(h, root, yes);
+  if (o.next !== false) out(t('cli.init.next'));
+  return 0;
+}
+
+/** taskquoin.yaml for these tools (default: the ones installed), then the onboarding. */
+async function writeInit(h: HostReport, root: string, yes: boolean, tools = { claude: !!h.runtimes.claude, codex: !!h.runtimes.codex, opencode: !!h.runtimes.opencode }): Promise<void | false> {
+  const p = join(root, CONFIG);
   const stack = detectStack(root);
-  const tools = { claude: !!h.runtimes.claude, codex: !!h.runtimes.codex, opencode: !!h.runtimes.opencode };
   const cfg0 = defaultConfig(stack, tools);
   // Detection is LOCAL only: which key variables exist (their values are never read into the file), and a local Ollama.
   const detected = { env: KNOWN_KEY_VARS.filter(n => !!process.env[n]), ollamaModels: (await probeOllama()) ?? [] };
   const text = renderConfig(cfg0, detected);
-  // Transactional (Codex R3): validate the store and record ownership BEFORE creating the file; roll back on failure.
+  const kept = () => { out(t('cli.init.exists', { config: CONFIG })); return false as const; };
+  if (existsSync(p)) return kept();
+
+  // Validate the store before writing. The exclusive config write decides which init owns the manifest.
   const store = repoStore(root);
+  try { writeFileSync(p, text, { flag: 'wx' }); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') return kept(); throw e; }
   const mf = join(store.root, 'manifest.json');
-  writeFileSync(mf, JSON.stringify({ version: 1, createdAt: new Date().toISOString(), files: [{ path: CONFIG, sha256: sha(text) }] }, null, 2), { mode: 0o600 });
-  try { writeFileSync(p, text, { flag: 'wx' }); } catch (e) { rmSync(mf, { force: true }); throw e; }
+  try {
+    writeFileSync(mf, JSON.stringify({ version: 1, createdAt: new Date().toISOString(), files: [{ path: CONFIG, sha256: sha(text) }] }, null, 2), { mode: 0o600 });
+  } catch (e) {
+    if (existsSync(p) && readFileSync(p, 'utf8') === text) rmSync(p);
+    throw e;
+  }
   out(t('cli.init.created', { config: CONFIG, stack, agents: Object.entries(cfg0.agents).map(([id, a]) => `${nz(id)} (${a.runtime})`).join(', ') }));
   out(t('cli.init.store', { path: nz(store.root) }));
   if (detected.env.length || detected.ollamaModels.length) out(t('cli.init.detected', { list: [...detected.env, ...(detected.ollamaModels.length ? [t('cli.init.ollama', { models: detected.ollamaModels.map(nz).join(', ') })] : [])].join(', '), config: CONFIG }));
   if (!tools.claude && tools.opencode) {
     const ps = connectedProviders(userOpenCodePaths()).map(p => p.id);
     out(t('cli.init.opencodeOnly', { config: CONFIG, providers: ps.length ? ps.map(nz).join(', ') : t('cli.init.noProvider') }));
-  } else if (!tools.claude) out(t('cli.init.needImplementer'));
+  } else if (!tools.claude) { out(t('setup.init.none')); out(`  ${arrow()} ${nextFor(h, askingTerminal(yes), cfg0)('claude')}`); }
   else if (!tools.codex) out(t('cli.init.claudeOnly'));
   // OpenCode has no commands (the parser refuses shell.run for it): Taskquoin runs the tests with verify.command alone.
   if (stack === 'unknown') out(cfg0.agents.implementer?.runtime === 'opencode' ? t('cli.init.unknownStackOpencode', { config: CONFIG }) : t('cli.init.unknownStack', { config: CONFIG }));
   await onboard(h, root, yes);
-  if (o.next !== false) out(t('cli.init.next'));
-  return 0;
+}
+const arrow = (): string => (detectCaps({ stdinTTY: !!process.stdin.isTTY, stdout: process.stdout, env: process.env }).charset === 'utf8' ? '→' : '->');
+
+const isTool = (runtime: string): runtime is Tool => runtime === 'claude' || runtime === 'codex' || runtime === 'opencode';
+const configuredTools = (cfg: TaskquoinConfig): Tool[] => [...new Set(Object.values(cfg.agents).map(a => a.runtime).filter(isTool))];
+
+/** The console offers setup for a configured tool it can see is missing or signed out. */
+function nextFor(h: HostReport, terminal: boolean, cfg: TaskquoinConfig, facts?: Facts): (runtime: string) => string {
+  const required = configuredTools(cfg);
+  return (runtime) => {
+    if (!isTool(runtime)) return t('plain.missing.action', { runtime: runtimeName(runtime) });
+    const c = installCommand(runtime, h, loadMatrix(runtime).runtimeVersion, absoluteHome() ?? '');
+    const offered = terminal && required.includes(runtime) && (!h.runtimes[runtime] || facts?.signedIn[runtime] === false);
+    return nextStep(runtime, { terminal: offered, install: 'unsafe' in c ? c.unsafe : c.shown });
+  };
+}
+
+/** `Taskquoin <version> · <repo> (<branch>)`, the home screen's first line. */
+function headerLine(root: string): string {
+  const home = process.env.HOME ?? homedir();
+  const where = root === home ? '~' : root.startsWith(home + '/') ? '~' + root.slice(home.length) : root;
+  const branch = spawnSync('git', ['-C', root, 'branch', '--show-current'], { encoding: 'utf8' }).stdout?.trim();
+  return `Taskquoin ${LAYOUT.version} · ${nz(where)}${branch ? ` (${nz(branch)})` : ''}`; // i18n-ok: names and version
+}
+
+/** Exit code 0 of a status command (stdin closed, no output kept, 5 s at most); undefined when it could not tell. */
+const exitsZero = (bin: string, args: string[]): Promise<boolean | undefined> => new Promise((res) => {
+  let child;
+  try { child = spawn(bin, args, { stdio: 'ignore', cwd: tmpdir(), env: process.env, timeout: 5000 }); } catch { res(undefined); return; }
+  child.once('error', () => res(undefined));
+  child.once('close', (code) => res(code === null ? undefined : code === 0));
+});
+/**
+ * What the first-run flow needs: the tools installed, and signed in where the tool says so by its exit code (no
+ * secret read, no output kept). An API key in the environment makes Claude Code's sign-in unknown, never a reason to ask.
+ */
+async function aiFacts(h: HostReport): Promise<Facts> {
+  const cl = h.runtimes.claude, cx = h.runtimes.codex, oc = h.runtimes.opencode;
+  const [claude, codex] = await Promise.all([
+    cl && !Object.hasOwn(process.env, 'ANTHROPIC_API_KEY') && !Object.hasOwn(process.env, 'CLAUDE_CODE_OAUTH_TOKEN') ? exitsZero(cl.bin, ['auth', 'status', '--json']) : undefined,
+    cx ? exitsZero(cx.bin, ['login', 'status']) : undefined]);
+  const signedIn: Facts['signedIn'] = {};
+  if (claude !== undefined) signedIn.claude = claude;
+  if (codex !== undefined) signedIn.codex = codex;
+  if (oc) signedIn.opencode = connectedProviders(userOpenCodePaths()).some(p => !!measuredHosts(p.id, p.type));
+  return { installed: { claude: !!cl, opencode: !!oc, codex: !!cx }, signedIn };
+}
+
+/** Keep terminal-generated signals enabled without echoing keys into the installation animation. */
+async function withInstallerInputMuted<T>(run: () => Promise<T>): Promise<T> {
+  const stty = (args: string[]) => spawnSync('stty', args, { stdio: ['inherit', 'pipe', 'ignore'], encoding: 'utf8' });
+  const state = process.stdin.isTTY ? stty(['-g']).stdout?.trim() : undefined;
+  if (state) stty(['-echo']);
+  try { return await run(); }
+  finally { if (state) stty([state]); }
+}
+
+/** Runs an installer with its output kept, never shown raw: each line to `line`, the last 5 returned; never throws. */
+function runPiped(bin: string, args: string[], cwd: string, line: (l: string) => void): ReturnType<SetupIO['install']> {
+  return new Promise((res) => {
+    const tail: string[] = []; let rest = '';
+    const keep = (l: string) => { if (!l.trim()) return; tail.push(l); if (tail.length > 5) tail.shift(); line(l); };
+    const take = (d: Buffer) => { const parts = (rest + d.toString('utf8')).split(/\r?\n|\r/); rest = parts.pop() ?? ''; parts.forEach(keep); };
+    let child;
+    try { child = spawn(bin, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: process.env }); } catch (e) { res({ code: 127, tail: [(e as Error).message] }); return; }
+    child.stdout.on('data', take); child.stderr.on('data', take);
+    child.once('error', (e) => res({ code: 127, tail: [...tail, e.message].slice(-5) }));
+    child.once('close', (code, signal) => { keep(rest); res({ code: code ?? 1, tail, cancelled: signal === 'SIGINT' || code === 130 }); });
+  });
+}
+
+/** Every agent's gate now, the agents refused, and why one is blocked in plain words with the command that lifts it (doctor, the first-run check). */
+function gatesNow(cfg: TaskquoinConfig, h: HostReport, root: string, terminal: boolean, facts?: Facts) {
+  const ids = Object.keys(cfg.agents);
+  const signedOut = (id: string) => {
+    const runtime = cfg.agents[id]?.runtime;
+    return isTool(runtime) && facts?.signedIn[runtime] === false ? runtime : undefined;
+  };
+  const gates = new Map(ids.map(id => {
+    const result = gate(cfg, h, id);
+    return [id, { ...result, ok: result.ok && !signedOut(id), skillErrors: resolveAgentSkills(cfg, repoStore(root), id).errors }] as const;
+  }));
+  const wf = workflowOf(cfg); const readOnly = new Set<string>(['planner', ...wf.challengers, ...wf.reviewers]);
+  /** Why an agent is blocked and what to type, in plain words (a skill that cannot load keeps its own message). */
+  const blockedWhy = (id: string) => {
+    const g = gates.get(id)!; const a = cfg.agents[id];
+    const tool = signedOut(id);
+    if (tool && tool !== 'opencode') return { why: t('setup.signin.later', { tool: TOOL_NAME[tool], command: SIGN_IN[tool] }), action: nextFor(h, terminal, cfg, facts)(tool) };
+    if (g.ok && g.runtimeFound && g.skillErrors.length) return { why: nz(g.skillErrors[0]!), action: 'taskquoin skills list' }; // i18n-ok: command to type
+    const p = plainFailure({ agent: id, runtime: a.runtime, runtimeFound: g.runtimeFound, readOnly: readOnly.has(id), hasShell: a.runtime === 'opencode' || !!(a.capabilities['shell.run']?.length),
+      ...(g.failures[0] ? { failure: g.failures[0] } : {}), ...(g.runtimeFound ? {} : { next: nextFor(h, terminal, cfg, facts)(a.runtime) }) });
+    return { why: p.why, ...(p.action ? { action: p.action } : {}) };
+  };
+  return { ids, gates, refused: ids.filter(id => !isReady(gates.get(id)!)), blockedWhy, signedOut };
+}
+
+const ROLE_KEY: Record<string, 'console.role.planner' | 'console.role.implementer' | 'console.role.challenger' | 'console.role.security'> =
+  { planner: 'console.role.planner', implementer: 'console.role.implementer', challenger: 'console.role.challenger', security: 'console.role.security' };
+/**
+ * The first-run flow (ai-setup.ts, ADR-0022) on this machine: the installer run in $HOME (its exact command shown
+ * first), the tool's own sign-in given the terminal (`release`: the console's input paused), the gates for the check.
+ */
+async function firstRun(o: { h: HostReport; root: string; surface: 'console' | 'cli'; header: boolean; choose: (m: ChoiceModel) => Promise<number>;
+  release: <T>(f: () => Promise<T>) => Promise<T>; configure: (ai: Ai, h: HostReport) => Promise<void | false> }): Promise<{ outcome: SetupOutcome; h: HostReport }> {
+  let h = o.h; let facts: Facts | undefined; const home = absoluteHome();
+  const version = (tool: Tool) => loadMatrix(tool).runtimeVersion;
+  const caps = detectCaps({ stdinTTY: !!process.stdin.isTTY, stdout: process.stdout, env: process.env });
+  const io: SetupIO = {
+    caps, surface: o.surface, out, err, write: (s) => { process.stdout.write(s); }, choose: o.choose, version,
+    ...(o.header ? { header: headerLine(o.root) } : {}),
+    probe: async () => { h = await host(); facts = await aiFacts(h); return facts; },
+    command: (tool) => {
+      if (!home) return 'no-home';
+      const c = installCommand(tool, h, version(tool), home);
+      return !('unsafe' in c) && c.bin === 'npm' && !findOnPath('npm', process.env.PATH ?? '') ? 'no-npm' : c;
+    },
+    install: (c, line) => o.release(() => withInstallerInputMuted(() => runPiped(c.bin, c.args, home!, line))),
+    signIn: (tool) => o.release(() => {
+      const bin = h.runtimes[tool]?.bin; if (!bin) return Promise.resolve(127);
+      if (tool !== 'opencode') return runInherit(bin, tool === 'claude' ? ['auth', 'login'] : ['login'], home ?? tmpdir());
+      // Taskquoin's own OpenCode connection (as `taskquoin connect opencode`), signed in to ChatGPT: the measured provider
+      const d = userOpenCodeDirs(); out(t('cli.connect.intro', { dir: nz(dirname(d.config)) }));
+      return runInherit(bin, [...LOGIN_ARGS, ...CHATGPT_LOGIN], tmpdir(), { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? homedir(), LANG: process.env.LANG ?? 'C.UTF-8', ...connectEnv(d) });
+    }),
+    configure: (ai) => o.configure(ai, h),
+    check: async () => {
+      h = await host();
+      const incomplete = (verdict: string) => ({
+        verdict, squad: [0, 1, 2].map(() => ({ ok: false, word: t('setup.word.config') })), configBlocked: true, sandbox: true,
+      });
+      let cfg: TaskquoinConfig;
+      try { cfg = readConfig(o.root); }
+      catch (e) { return incomplete(t('setup.check.config', { error: nz((e as Error).message), config: CONFIG })); }
+      if (cfg.agents.implementer?.runtime === 'opencode' && !testCommand(cfg)) return incomplete(t('cli.init.unknownStackOpencode', { config: CONFIG }));
+      const g = gatesNow(cfg, h, o.root, askingTerminal(), facts);
+      const wf = workflowOf(cfg); const squad = ['planner', 'implementer', wf.challengers[0] ?? wf.reviewers[0] ?? 'challenger'];
+      const word = (id: string): string => {
+        if (g.signedOut(id)) return t('setup.word.signin');
+        const v = g.gates.get(id); const f = v?.failures[0]?.message ?? '';
+        return !v || !v.runtimeFound ? t('setup.word.missing') : /bash-sandbox|file-sandbox/.test(f) ? t('setup.word.sandbox') : /capability matrix measured for/.test(f) ? t('setup.word.version')
+          : /the mechanism is not measured/.test(f) ? t('setup.word.risk') : v.skillErrors.length ? t('setup.word.config') : t('setup.word.blocked');
+      };
+      const first = g.refused[0]; const w = first ? g.blockedWhy(first) : undefined;
+      return {
+        verdict: first ? `${glyph('failed', caps)} ${t('cli.doctor.blocked', { ok: g.ids.length - g.refused.length, total: g.ids.length, role: ROLE_KEY[first] ? t(ROLE_KEY[first]!) : nz(first), runtime: runtimeName(cfg.agents[first].runtime) })}`
+          : `${glyph('done', caps)} ${tn('cli.doctor.ready', g.ids.length)}`,
+        squad: squad.map(id => (g.gates.get(id) && isReady(g.gates.get(id)!) ? { ok: true, word: '' } : { ok: false, word: word(id) })),
+        sandbox: h.bashSandbox && h.fileSandbox,
+        ready: !first,
+        ...(w?.action ? { fix: `  ${arrow()} ${w.action}` } : {}),
+      };
+    },
+  };
+  const outcome = await aiSetup(io);
+  return { outcome, h };
 }
 
 /**
@@ -280,23 +475,13 @@ function codeDestinations(cfg: TaskquoinConfig): Map<string, { ids: string[]; lo
 async function cmdDoctor(details = false): Promise<number> {
   const h = await host(); const root = requireRepo(h); const cfg = loadConfig(root);
   const caps = detectCaps({ stdinTTY: !!process.stdin.isTTY, stdout: process.stdout, env: process.env });
-  const ids = Object.keys(cfg.agents);
-  const gates = new Map(ids.map(id => [id, { ...gate(cfg, h, id), skillErrors: resolveAgentSkills(cfg, repoStore(root), id).errors }]));
-  const wf = workflowOf(cfg); const readOnly = new Set<string>(['planner', ...wf.challengers, ...wf.reviewers]);
+  const { ids, gates, refused, blockedWhy } = gatesNow(cfg, h, root, askingTerminal(), await aiFacts(h));
   const sandbox = await sandboxedToolAvailable();
   const squad = squadOf(cfg.agents, (id) => gates.get(id)!, testerState(sandbox, repoStore(root), await testsIdentity(root, { headTree: async () => {
     const r = spawnSync(h.git ?? 'git', ['rev-parse', 'HEAD^{tree}'], { cwd: root, encoding: 'utf8' });
     if (r.status !== 0) throw new Error(r.stderr || String(r.status));
     return r.stdout.trim();
   } }).catch(() => undefined)));
-  /** Why an agent is blocked and what to type, in plain words (a skill that cannot load keeps its own message). */
-  const blockedWhy = (id: string) => {
-    const g = gates.get(id)!; const a = cfg.agents[id];
-    if (g.ok && g.runtimeFound && g.skillErrors.length) return { why: nz(g.skillErrors[0]!), action: 'taskquoin skills list' }; // i18n-ok: command to type
-    const p = plainFailure({ agent: id, runtime: a.runtime, runtimeFound: g.runtimeFound, readOnly: readOnly.has(id), hasShell: a.runtime === 'opencode' || !!(a.capabilities['shell.run']?.length), ...(g.failures[0] ? { failure: g.failures[0] } : {}) });
-    return { why: p.why, ...(p.action ? { action: p.action } : {}) };
-  };
-  const refused = ids.filter(id => !isReady(gates.get(id)!));
   const role = (id: string) => squad.find(m => m.agent === id)?.role ?? nz(id);
   if (!refused.length) out(`${glyph('done', caps)} ${tn('cli.doctor.ready', ids.length)}`);
   else {
@@ -524,9 +709,21 @@ async function ctx(h0?: HostReport): Promise<{ c: CliContext; git: GitWorkspace 
   const h = h0 ?? await host(); const root = requireRepo(h); const cfg = loadConfig(root);
   if (!h.git) throw new Error(t('cli.gitMissing'));
   const store = repoStore(root);
-  const c: CliContext = { cfg, h, root, store, gate: (id) => gate(cfg, c.h, id), hookEntry: HOOK_ENTRY, out, err,
+  const c: CliContext = { cfg, h, root, store, gate: (id) => gate(cfg, c.h, id), hookEntry: HOOK_ENTRY, out, err, next: (rt) => nextFor(c.h, askingTerminal(), cfg)(rt),
     caps: detectCaps({ stdinTTY: !!process.stdin.isTTY, stdout: process.stdout, env: process.env }) };
   return { c, git: new GitWorkspace({ gitBin: h.git, cwd: root, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? homedir() }, scratchDir: ensureTrustedDir(join(store.root, 'scratch')) }) };
+}
+
+async function runWithConfiguredTools(c: CliContext, git: GitWorkspace, request: string | undefined, onStart?: (id: string) => void, known?: Facts): Promise<number> {
+  return cmdRun(c, git, request, onStart, async () => {
+    const facts = known ?? await aiFacts(c.h);
+    const tool = configuredTools(c.cfg).find(tool => tool !== 'opencode' && facts.signedIn[tool] === false);
+    if (!tool) return undefined;
+    return {
+      message: t('setup.signin.later', { tool: TOOL_NAME[tool], command: SIGN_IN[tool] }),
+      hint: nextFor(c.h, askingTerminal(), c.cfg, facts)(tool),
+    };
+  });
 }
 
 /** `taskquoin doctor --tests`: the project's tests in Verify's clean room, with no agent (doctor-tests.ts). */
@@ -550,10 +747,10 @@ function askStdin(question: string): Promise<string | undefined> {
 }
 
 /** Starts `bin` with the user's environment and terminal; never throws: a binary that cannot start is exit code 127. */
-function runInherit(bin: string, args: string[], cwd: string): Promise<number> {
+function runInherit(bin: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<number> {
   return new Promise((res) => {
     let child;
-    try { child = spawn(bin, args, { cwd, stdio: 'inherit', env: process.env }); } catch (e) { err(t('upgrade.runFailed', { bin: nz(bin), reason: nz((e as Error).message) })); res(127); return; }
+    try { child = spawn(bin, args, { cwd, stdio: 'inherit', env }); } catch (e) { err(t('upgrade.runFailed', { bin: nz(bin), reason: nz((e as Error).message) })); res(127); return; }
     child.once('error', (e) => { err(t('upgrade.runFailed', { bin: nz(bin), reason: nz(e.message) })); res(127); });
     child.once('close', (code) => res(code ?? 1));
   });
@@ -577,6 +774,8 @@ const isOffline = (flag?: boolean) => !!flag || process.env.TASKQUOIN_OFFLINE ==
 async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<number> {
   const { c, git } = await ctx();
   const tty = !!process.stdin.isTTY;
+  // Can an AI assistant run? (status commands, in parallel with the header; only where the setup may be offered)
+  const factsNow = askingTerminal() ? aiFacts(c.h) : undefined;
   let currentRun: string | undefined; let cmdsRef: ConsoleCommands | undefined;
   const completer = (line: string) => {
     const r = currentRun; const p = r ? cmdsRef?.pending(r) : undefined;
@@ -671,9 +870,12 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
   });
   const choose = (m: ChoiceModel): Promise<number> => new Promise((resolve) => {
     reader.discard(); rlx.line = ''; rlx.cursor = 0; // what was typed before the question never answers it
-    let st = choiceStart(m), drawn = 0;
-    const draw = (): void => { const lines = renderChoice(m, st, capsNow()); process.stdout.write(drawChoice(lines, drawn)); drawn = lines.length; };
-    const end = (index: number): void => { choice = undefined; endChoice = undefined; process.stdout.write(drawChoice([], drawn)); resolve(index); };
+    let st = choiceStart(m), drawn: string[] = [], frame = 0;
+    // a key redraws the question; a frame (the first-run squad above it) rewrites only the lines that changed
+    const draw = (frameOnly = false): void => { const lines = renderChoice(m, st, capsNow(), frame); process.stdout.write(frameOnly ? redrawChoice(drawn, lines) : drawChoice(lines, drawn.length)); drawn = lines; };
+    const ticks = c.caps!.motion && m.frames ? m.frames - 1 : 0;
+    const tick = ticks > 0 ? setInterval(() => { frame++; draw(true); if (frame >= ticks) clearInterval(tick); }, FRAME_MS) : undefined;
+    const end = (index: number): void => { clearInterval(tick); choice = undefined; endChoice = undefined; process.stdout.write(drawChoice([], drawn.length)); resolve(index); };
     endChoice = () => end(m.cancel);
     choice = (k, ch) => {
       const key: ChoiceKey = k.ctrl ? { name: k.name === 'c' || k.name === 'd' ? 'cancel' : 'other' }
@@ -753,7 +955,7 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
     return f();
   };
   const cmds: ConsoleCommands = {
-    run: async (r) => { let runId: string | undefined; const code = await team.during(() => guard(() => cmdRun(c, git, r, (id) => { runId = id; })), { command: `taskquoin run "${r.split('\n')[0]}"` }); return { code, ...(runId ? { runId } : {}) }; },
+    run: async (r) => { let runId: string | undefined; const code = await team.during(() => guard(() => runWithConfiguredTools(c, git, r, (id) => { runId = id; }, facts)), { command: `taskquoin run "${r.split('\n')[0]}"` }); return { code, ...(runId ? { runId } : {}) }; },
     status: (r) => guard(() => cmdStatus(c, r)), show: (r, a) => guard(() => cmdShow(c, r, a)),
     approve: (r, g, e, as, mark) => team.during(() => guard(() => cmdApprove(c, git, r, g, e, as, undefined, mark)), { command: `taskquoin approve ${shortRun(r)} ${g}`, runId: r }),
     artifactSha: (r, a) => artifactSha(c.store, r, a),
@@ -786,6 +988,26 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
       c.h = await host(); return r.code;
     },
   };
+  // No AI assistant can run (ADR-0022): the flow, with the config that is there kept (said in one line, with the change to make if it does not match).
+  let facts = await factsNow;
+  const required = configuredTools(c.cfg);
+  if (facts) cmds.setup = {
+    needed: () => !!facts && needsSetup(facts, required),
+    run: async (ask) => {
+      const r = await firstRun({ h: c.h, root: c.root, surface: 'console', header: false, choose: ask,
+        release: (f) => withTerminalReleased({ rl, stdin: process.stdin, signals: process }, f),
+        configure: async (ai) => {
+          out(t('setup.config.kept', { config: CONFIG, agents: Object.entries(c.cfg.agents).map(([id, a]) => `${nz(id)} (${runtimeName(a.runtime)})`).join(', ') }));
+          const want = ai === 'claude' ? 'claude' : 'opencode';
+          if (c.cfg.agents.implementer?.runtime !== want) {
+            out(t('setup.config.mismatch', { tool: runtimeName(want), config: CONFIG }));
+            return false;
+          }
+        } });
+      c.h = r.h; facts = await aiFacts(c.h);
+      return r.outcome === 'failed' ? 1 : 0;
+    },
+  };
   cmdsRef = cmds;
   // The squad as it really is: each agent's gate verdict, and Taskquoin's own sandboxed Verify as the tester.
   // Computed while the logo animation plays (terminal with colours only; TASKQUOIN_NO_ANIMATION=1 turns it off).
@@ -798,6 +1020,19 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
   const animate = caps.motion && caps.colorDepth > 0 && homeMode(caps) !== 'minimal';
   if (animate) await animateLogo((s) => process.stdout.write(s), (ms) => new Promise(r => setTimeout(r, ms)), lines.slice(0, LOGO_ROWS));
   try { return await runConsole(io, cmds, (animate ? lines.slice(LOGO_ROWS) : lines).join('\n'), caps, start); } finally { rl.close(); }
+}
+
+/**
+ * `taskquoin` (or a request) in a terminal: a repository without taskquoin.yaml gets init first — through the first-run
+ * flow when no AI assistant can run — then the console.
+ */
+async function consoleFirst(offline: boolean, start: ConsoleStart = {}): Promise<number> {
+  const h = await host(); const root = requireRepo(h);
+  if (existsSync(join(root, CONFIG))) return cmdConsole(offline, start);
+  const code = await cmdInit(false, { next: false, surface: 'console' });
+  if (code !== 0 || !existsSync(join(root, CONFIG))) return code;
+  try { readConfig(root); } catch { return 0; } // the setup check has already reported the correction
+  return cmdConsole(offline, { ...start, setupDone: true }); // init asked already: Later is not asked again at once
 }
 
 /** This file, for the console's `/dashboard` child process and the dashboard's `taskquoin approve` process. */
@@ -983,7 +1218,7 @@ async function main(): Promise<number> {
     try { const r = installShortcut(shortcutEnv(LAYOUT.launcher), { auto: true }); if (r.status === 'installed') err(`✔ ${r.message}`); } catch { /* never blocks a command */ }
   }
   // Like `claude` or `codex`: `taskquoin` alone opens the console in a terminal (scripts still get the help).
-  if (!positionals.length) { if (process.stdin.isTTY && process.stdout.isTTY) return cmdConsole(isOffline(values.offline)); out(help()); return 0; }
+  if (!positionals.length) { if (process.stdin.isTTY && process.stdout.isTTY) return consoleFirst(isOffline(values.offline)); out(help()); return 0; }
   const [cmd, arg, arg2] = positionals;
   switch (cmd) {
     case 'help': out(help()); return 0;
@@ -999,7 +1234,7 @@ async function main(): Promise<number> {
       if (values.remove) { const r = removeShortcut(shortcutEnv(LAYOUT.launcher)); out(r.message); return 0; }
       const r = installShortcut(shortcutEnv(LAYOUT.launcher), { auto: false }); (r.status === 'conflict' ? err : out)(r.message); return r.status === 'conflict' ? 1 : 0;
     }
-    case 'run': { const { c, git } = await ctx(); return cmdRun(c, git, requestFrom(positionals)); }
+    case 'run': { const { c, git } = await ctx(); return runWithConfiguredTools(c, git, requestFrom(positionals)); }
     case 'approve': {
       const { c, git } = await ctx(); const [r, g] = resolveRun(c, arg, arg2, true);
       const tty = !!process.stdin.isTTY && !!process.stdout.isTTY;
@@ -1046,11 +1281,7 @@ async function main(): Promise<number> {
       // One command to start: `taskquoin "<request>"` — a single quoted argument that is not a command. It opens the
       // console with the request behind the "Start this run?" question (default: No); a repository that is not
       // prepared yet gets init's onboarding first. A single word is a mistyped command, never a request.
-      if (positionals.length === 1 && /\s/.test(cmd.trim()) && process.stdin.isTTY && process.stdout.isTTY) {
-        const h = await host(); const root = requireRepo(h);
-        if (!existsSync(join(root, CONFIG))) { const code = await cmdInit(false, { next: false }); if (code !== 0) return code; }
-        return cmdConsole(isOffline(values.offline), { request: cmd });
-      }
+      if (positionals.length === 1 && /\s/.test(cmd.trim()) && process.stdin.isTTY && process.stdout.isTTY) return consoleFirst(isOffline(values.offline), { request: cmd });
       err(t('cli.usage')); return 2;
     }
   }

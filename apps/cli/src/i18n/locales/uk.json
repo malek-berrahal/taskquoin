@@ -47,7 +47,6 @@
   "cli.init.detected": "ℹ Виявлено ШІ: {list} — запропоновано як коментарі в {config}; розкоментуйте їх, щоб користуватися ними (код цього проєкту тоді надсилатиметься їм)",
   "cli.init.noProvider": "немає, виконайте: taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ Лише OpenCode: виберіть модель у {config} (agents.*.model, формат провайдер/модель) — підключені провайдери: {providers}",
-  "cli.init.needImplementer": "⚠ виконавцю потрібен Claude Code або OpenCode: встановіть Claude Code або OpenCode, щоб запускати виконання",
   "cli.init.claudeOnly": "ℹ Лише Claude Code: рецензент теж Claude (та сама модель, що й виконавець) — незалежного суддю запропоновано в коментарі, якщо виявлено ШІ",
   "cli.init.next": "Далі: taskquoin doctor",
   "cli.gate.agent": "Агент {id} ({runtime})",

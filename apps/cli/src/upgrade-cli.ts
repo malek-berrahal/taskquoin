@@ -77,7 +77,23 @@ async function checkLine(e: UpgradeEnv): Promise<void> {
   }
 }
 
-const OTHER_PACKAGES = { codex: '@openai/codex', opencode: 'opencode-ai' } as const;
+const PACKAGES = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', opencode: 'opencode-ai' } as const;
+const OTHER_PACKAGES = PACKAGES;
+
+/**
+ * The installer of a tool at its measured version, exactly as it will run in `home`: Claude Code's native installer
+ * when the `claude` on the PATH is the native one, npm otherwise. Consent covers what was shown, so a command that
+ * cannot be shown exactly as it will run is refused (`unsafe`).
+ */
+export function installCommand(tool: keyof typeof PACKAGES, h: HostReport, version: string, home: string): { bin: string; args: string[]; shown: string } | { unsafe: string } {
+  const p = tool === 'claude' ? h.runtimes.claude : undefined;
+  const pathClaude = p ? (p.installed?.bin ?? p.bin) : undefined;
+  const [bin, args] = pathClaude !== undefined && isNative(pathClaude, home)
+    ? [pathClaude, ['install', version]]
+    : ['npm', ['install', '-g', `${PACKAGES[tool]}@${version}`]];
+  const shown = [bin, ...args].map(shellWord).join(' ');
+  return UNSAFE_COMMAND.test(shown) || n(shown) !== shown ? { unsafe: n(shown) } : { bin, args, shown };
+}
 
 /** Codex and OpenCode: the command is printed when the tool is installed with another version than the measured one; never run. */
 function otherCommands(e: UpgradeEnv): void {
@@ -119,15 +135,11 @@ export async function cmdUpgrade(sub: string | undefined, e: UpgradeEnv): Promis
       // The installer runs in $HOME, never in the current directory (the repository): no absolute home, no install.
       const home = e.home;
       if (home === undefined) { e.err(t('upgrade.noHome')); return 1; }
-      const pathClaude = p ? (p.installed?.bin ?? p.bin) : undefined;
-      const [bin, args] = pathClaude !== undefined && isNative(pathClaude, home)
-        ? [pathClaude, ['install', want]] as const
-        : ['npm', ['install', '-g', `@anthropic-ai/claude-code@${want}`]] as const;
-      // Consent covers what was shown: a command that cannot be shown exactly as it will run is never offered.
-      const shown = [bin, ...args].map(shellWord).join(' ');
-      if (UNSAFE_COMMAND.test(shown) || n(shown) !== shown) { e.err(t('upgrade.unsafeCommand', { command: n(shown) })); return 1; }
+      const c = installCommand('claude', e.h, want, home);
+      if ('unsafe' in c) { e.err(t('upgrade.unsafeCommand', { command: c.unsafe })); return 1; }
+      const { bin, args, shown } = c;
       e.out(t('upgrade.command', { command: shown }));
-      e.out(t('upgrade.warning'));
+      if (p) e.out(t('upgrade.warning')); // no Claude Code yet: there is no interactive version that could change
       otherCommands(e);
       const answer = (await e.ask(t('upgrade.confirm')))?.trim().toLowerCase();
       const word = t('upgrade.yes').trim().toLowerCase();

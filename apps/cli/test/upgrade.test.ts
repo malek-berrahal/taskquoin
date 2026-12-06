@@ -298,3 +298,15 @@ test('a choice that cannot be saved is reported (translated) and returns 1; noth
   assert.equal(await cmdUpgrade('auto', fr.e), 1);
   assert.match(fr.err.join('\n'), /Impossible d'enregistrer le choix/);
 });
+
+test('first run: with no Claude Code yet, install shows the npm command and no warning about an interactive version that could change', async () => {
+  const h = report(undefined); delete h.runtimes.claude;
+  const m = mk({ h, answers: ['yes'] });
+  assert.equal(await cmdUpgrade('install', m.e), 0);
+  assert.match(m.text(), /npm install -g @anthropic-ai\/claude-code@2\.1\.327/);
+  assert.doesNotMatch(m.text(), /may change/);
+  assert.deepEqual(m.calls.run.map((r) => [r.bin, r.args.join(' '), r.cwd]), [['npm', 'install -g @anthropic-ai/claude-code@2.1.327', home]]);
+  const installed = mk({ h: report({ bin: '/usr/bin/claude', version: '2.1.330' }), answers: ['no'] });
+  await cmdUpgrade('install', installed.e);
+  assert.match(installed.text(), /may change/, 'an installed Claude Code keeps the warning');
+});

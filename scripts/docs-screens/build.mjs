@@ -1,5 +1,5 @@
 // Builds the documentation screenshots (SVG) from the REAL Taskquoin CLI in a demo repository with simulated agents.
-// Usage: node scripts/docs-screens/build.mjs <work-dir> [lang…]   (default: every language, the same 19 screens each)
+// Usage: node scripts/docs-screens/build.mjs <work-dir> [lang…]   (default: every language, the same 23 screens each)
 // Output: docs/assets/screens/<lang>/<screen>.svg. Needs git, npm and bubblewrap (the clean-room Verify runs for real).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
@@ -26,6 +26,8 @@ const { sandboxedToolAvailable } = await import('@taskquoin/local-tool');
 const { loadRiskAcceptances, readEvents, repoStore } = await import('@taskquoin/store-fs');
 const { configDigest } = await import(new URL('../../apps/cli/src/workflow-cli.ts', import.meta.url).href);
 const { renderHome } = await import(new URL('../../apps/cli/src/tui/components/home.ts', import.meta.url).href);
+const AS = await import(new URL('../../apps/cli/src/ai-setup.ts', import.meta.url).href);
+const CH = await import(new URL('../../apps/cli/src/tui/components/choice.ts', import.meta.url).href);
 const VERSION = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 /** The terminal of the screenshots: a truecolor UTF-8 terminal 100 columns wide, so the home is the Full one. */
 const CAPS = { interactive: true, cursor: true, colorDepth: 24, charset: 'utf8', theme: 'dark', motion: false, plain: false, columns: 100, rows: 40 };
@@ -100,16 +102,26 @@ async function buildLanguage(lang) {
     policy: { digest: configDigest(demo.repo).replace(/^sha256:/, ''), acceptedRisks: risks.map((r) => ({ capability: r.capability, expires: r.expires })) },
     squad, notices: [] }, CAPS);
   save('console', '~/calc — taskquoin', [shell('taskquoin'), ...home, I.t('console.welcome'), PROMPT + '/help', C.consoleHelp(), PROMPT + '/quit'].join('\n'));
+  // The first run on a machine with no AI tool: the flow's own first question, the squad awake above it (Claude in focus).
+  {
+    const header = `Taskquoin ${VERSION} · ~/calc (main)`; let shot;
+    await AS.aiSetup({ caps: CAPS, surface: 'cli', header, out: () => {}, err: () => {}, write: () => {},
+      choose: async (m) => { shot ??= CH.renderChoice(m, CH.choiceStart(m), CAPS, AS.WAKE_FRAMES); return m.cancel; },
+      probe: async () => ({ installed: { claude: false, opencode: false, codex: false }, signedIn: {} }), version: () => '', command: () => 'no-npm',
+      install: async () => ({ code: 1, tail: [] }), signIn: async () => 1, configure: async () => {}, check: async () => ({ verdict: '', squad: [], sandbox: true }) });
+    save('first-run', '~/calc — taskquoin, the first run', [shell('taskquoin'), muted(header), ...shot].join('\n'));
+  }
   I.setLanguage('en');
 
   const run = demo.tq(['run', 'Add a sum function'], lang);
   const runId = /\brun-\d{8}T\d{6}-[0-9a-f]{6}\b/.exec(run.out)?.[0];
   if (!runId) throw new Error(`${lang}: no run id in:\n${run.out}`);
-  const pending = () => /taskquoin approve (\S+) (plan|commit) --expect ([0-9a-f]{12})/.exec(demo.tq(['status', runId], lang).out);
+  // the waiting gate's fingerprint: status prints it alone on its line, to retype or paste
+  const pending = () => /^([0-9a-f]{12})$/m.exec(demo.tq(['status', runId], lang).out)?.[1];
   save('run', '~/calc — taskquoin run', step('run "Add a sum function"', run));
   const plan = demo.tq(['show', runId, 'plan'], lang);
   const p1 = pending(); if (!p1) throw new Error(`${lang}: no plan gate`);
-  const a1 = demo.tq(['approve', runId, 'plan', '--expect', p1[3], '--as', 'you'], lang);
+  const a1 = demo.tq(['approve', runId, 'plan', '--expect', p1, '--as', 'you'], lang);
   const diff = demo.tq(['show', runId, 'diff-1'], lang);
   const verify = demo.tq(['show', runId, 'verify-1'], lang);
   const p2 = pending(); if (!p2) throw new Error(`${lang}: no commit gate`);
@@ -156,15 +168,15 @@ async function buildLanguage(lang) {
   // to read and what was read, cancelled at the retype (the commit is approved below with the CLI). The input is piped,
   // so each typed line is put back after its prompt, as a terminal would echo it; the home before the first prompt is left out.
   {
-    const typed = [`/use ${runId}`, '/show diff-1', '/approve commit', 'you', '', '/quit'];
+    const typed = [`/use ${runId}`, '/show diff-1', '/approve commit', '', '/quit'];
     const session = demo.tq(['console'], lang, typed.join('\n') + '\n');
     if (session.code !== 0) throw new Error(`${lang}: the console session failed:\n${session.out}`);
     I.setLanguage(lang);
-    save('console-approve', '~/calc — taskquoin › /approve commit', echoTyped(demo.normalize(session.stdout), typed, [I.t('console.askName'), I.t('console.retype', { hash: p2[3] })]));
+    save('console-approve', '~/calc — taskquoin › /approve commit', echoTyped(demo.normalize(session.stdout), typed, [I.t('console.fingerprint.prompt')]));
     I.setLanguage('en');
   }
-  const a2 = demo.tq(['approve', runId, 'commit', '--expect', p2[3], '--as', 'you'], lang);
-  save('approve', '~/calc — taskquoin approve', [step(`approve ${runId} plan --expect ${p1[3]} --as you`, a1), '', step(`approve ${runId} commit --expect ${p2[3]} --as you`, a2)].join('\n'));
+  const a2 = demo.tq(['approve', runId, 'commit', '--expect', p2, '--as', 'you'], lang);
+  save('approve', '~/calc — taskquoin approve', [step(`approve ${runId} plan --expect ${p1} --as you`, a1), '', step(`approve ${runId} commit --expect ${p2} --as you`, a2)].join('\n'));
 
   {
     save('init', '~/calc — taskquoin init', step('init', init));

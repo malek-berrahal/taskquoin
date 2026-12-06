@@ -49,7 +49,6 @@
   "cli.init.detected": "ℹ تم اكتشاف ذكاء اصطناعي: {list} — مقترح كتعليقات في {config}؛ أزل التعليق لاستخدامها (سيُرسل كود هذا المشروع إليها عندئذٍ)",
   "cli.init.noProvider": "لا يوجد، شغّل: taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ OpenCode فقط: اختر النموذج في {config} (agents.*.model، بصيغة المزوّد/النموذج) — المزوّدون المتصلون: {providers}",
-  "cli.init.needImplementer": "⚠ يحتاج المطوّر إلى Claude Code أو OpenCode: ثبّت Claude Code أو OpenCode لبدء عمليات التشغيل",
   "cli.init.claudeOnly": "ℹ Claude Code فقط: المراجع هو Claude أيضًا (النموذج نفسه المستخدم للمطوّر) — يُقترح حَكَم مستقل كتعليق إذا تم اكتشاف ذكاء اصطناعي",
   "cli.init.next": "التالي: taskquoin doctor",
   "cli.gate.agent": "الوكيل {id} ({runtime})",

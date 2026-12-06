@@ -26,7 +26,8 @@ does, why it stops, and what you are signing.
 > agents' own, and a run takes a few minutes instead of seconds. Everything else is identical.
 
 Before you start, [install Taskquoin](installation.md) and make sure Node 22.18+, git, `bubblewrap` and `socat` are
-available and that at least Claude Code (and ideally Codex) is installed and signed in.
+available, and that you have a Claude or ChatGPT account. Claude Code (and ideally Codex) can already be installed and
+signed in; if no AI assistant is ready, step 2 installs one with you.
 
 ## What you will build
 
@@ -113,6 +114,18 @@ yours.
 ```shell
 $ taskquoin init
 ```
+
+If no AI assistant can run on your machine yet, `init` first asks which one you use, before it writes anything:
+
+![The first run: which AI assistant?](../assets/screens/en/first-run.svg)
+
+Choose **Claude** (or **ChatGPT / Codex**) and press Enter. Taskquoin then shows the exact install command, for
+example `npm install -g @anthropic-ai/claude-code@2.1.327`, and asks `Install Claude Code?`: **Later** is selected
+first, so move to **Install** and press Enter. Next comes `Sign in now?`: **Open Claude Code…** hands the terminal to
+`claude auth login`. You can press Ctrl+C to stop the sign-in or choose **Later** to skip it. `init` writes the
+configuration and checks the machine in either case. On an unrecognised stack, ChatGPT / Codex needs a
+`verify.command` in `taskquoin.yaml` before it can run. The details of each step are in [First launch](installation.md#first-launch). With an AI
+assistant already ready, `init` goes straight to the configuration:
 
 ![taskquoin init](../assets/screens/en/init.svg)
 

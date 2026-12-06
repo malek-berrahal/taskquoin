@@ -107,9 +107,13 @@ export function defaultConfig(stack: Stack, tools: InstalledTools = { claude: tr
     connectors: {},
     memory: { claudeMem: { enabled: true } },
   };
-  // OpenCode only (project B step 1): every role on OpenCode, the implementer without commands — Taskquoin runs the tests.
+  // OpenCode without Claude Code (project B step 1): the planner and the implementer on OpenCode, the implementer without
+  // commands — Taskquoin runs the tests; the challenger stays on Codex when it is there (ChatGPT / Codex, ADR-0022).
   if (tools.claude || !tools.opencode) return c;
-  for (const a of Object.values(c.agents)) { a.runtime = 'opencode'; a.model = OPENCODE_DEFAULT_MODEL; delete a.capabilities['shell.run']; }
+  for (const [id, a] of Object.entries(c.agents)) {
+    if (id === 'challenger' && tools.codex) continue;
+    a.runtime = 'opencode'; a.model = OPENCODE_DEFAULT_MODEL; delete a.capabilities['shell.run'];
+  }
   return { ...c, ...(tests[0] ? { verify: { inherit: [], command: tests[0] } } : {}) };
 }
 
@@ -324,7 +328,7 @@ export function parseConfig(text: string): TaskquoinConfig {
     if (id === 'planner' || id === 'implementer') fail(`.agents.${id}.runtime`, 'the planner reads the repository and the implementer writes code: they need claude|codex|opencode (an api judge has no tools)');
     if (!providers || !Object.hasOwn(providers, a.provider!)) fail(`.agents.${id}.provider`, `unknown provider "${a.provider}" (list it under providers)`);
   }
-  if (agents.implementer?.runtime === 'opencode' && !verify?.command) fail('.verify.command', 'required — the implementer runs no command, Taskquoin needs your test command (e.g. npm test)');
+  if (agents.implementer?.runtime === 'opencode' && !verify?.command && raw.stack !== 'unknown') fail('.verify.command', 'required — the implementer runs no command, Taskquoin needs your test command (e.g. npm test)');
   const workflow = raw.workflow !== undefined ? workflowSection(raw.workflow, agents) : undefined;
   return { version: 1, stack: raw.stack as Stack, agents, policy: { mandatory }, connectors, memory: { claudeMem: { enabled: raw.memory.claudeMem.enabled } },
     ...(verify ? { verify } : {}), ...(providers ? { providers } : {}), ...(workflow ? { workflow } : {}) };

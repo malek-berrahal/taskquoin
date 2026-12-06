@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026.12.3 — 2026-12-06
+
+### Added
+- **First run on an empty machine** (owner decision, [ADR-0022](docs/adr/0022-first-run-ai-setup.md)): `taskquoin` in a project with no AI assistant ready asks which AI you use — Claude, or ChatGPT / Codex (GitHub Copilot, OpenCode with another provider and another AI by API key are shown as "coming soon"; "I don't know" says which accounts work) — then installs what is missing after you choose **Install** (the exact command and the measured version first; **Later** is selected first), hands the terminal to the tool's own sign-in, writes `taskquoin.yaml` for that choice (init's onboarding follows) and checks the machine (the sandbox command when bubblewrap or socat is missing). Archi, Bino and Pipo appear above every step: pixel figurines with the character sheet's bubbles (zzz, thinking, ✔, ✖), text faces on a smaller terminal, one sentence in plain mode, no animation with `TASKQUOIN_NO_ANIMATION=1`. `taskquoin init` in a terminal does the same before it writes the config. A pipe, `--yes` or `CI` get the exact install and sign-in commands instead.
+- **The console asks before a run that cannot start**: when a configured agent’s tool is missing or signed out, it asks "Set one up now?" after its header and before starting a request.
+
+### Changed
+- **Taskquoin runs the Codex and OpenCode installers, with consent** (rule change, ADR-0022): `npm install -g @openai/codex@<measured>` and `npm install -g opencode-ai@<measured>`, shown before the question, run in `$HOME`, never with `sudo`. `taskquoin upgrade` still only prints them for your own updates.
+- **The refusal of `run` without jargon**: "Claude Code is not installed: the Architect cannot plan." then the next step. `run`, `doctor` and `init` point to the interactive setup when it can help or give the exact install and sign-in commands.
+- With OpenCode and Codex installed and no Claude Code, `init` keeps the challenger on Codex (planner and implementer on OpenCode).
+- READY / NOT READY are translated (PRÊT / PAS PRÊT in French).
+- `taskquoin upgrade install` no longer warns that "your interactive Claude Code may change" when Claude Code is not installed yet.
+
 ## 2026.12.2 — 2026-12-06
 
 ### Added

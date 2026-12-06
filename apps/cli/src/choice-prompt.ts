@@ -7,7 +7,7 @@
  */
 import type { Caps } from './tui/caps.ts';
 import { keyDecoder, type Key } from './tui/keys.ts';
-import { choiceAnswer, choiceKey, choiceStart, choiceSummary, choiceTyped, drawChoice, renderChoice, type ChoiceKey, type ChoiceModel } from './tui/components/choice.ts';
+import { choiceAnswer, choiceKey, choiceStart, choiceSummary, choiceTyped, drawChoice, FRAME_MS, redrawChoice, renderChoice, type ChoiceKey, type ChoiceModel } from './tui/components/choice.ts';
 
 export interface ChoiceIO {
   write(s: string): void;
@@ -16,7 +16,7 @@ export interface ChoiceIO {
   onData(f: (chunk: string) => void): () => void;
   /** One typed line (the typed form), undefined at the end of input. */
   askLine(question: string): Promise<string | undefined>;
-  timers?: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout };
+  timers?: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout; setInterval?: typeof setInterval; clearInterval?: typeof clearInterval };
 }
 
 /** Input received this long after raw mode began was typed before the question: it never answers it. */
@@ -40,12 +40,14 @@ export async function askChoice(m: ChoiceModel, caps: Caps, io: ChoiceIO): Promi
     io.write(choiceSummary(m, index, caps) + '\n');
     return index;
   }
-  const timers = io.timers ?? { setTimeout, clearTimeout };
+  const timers = io.timers ?? { setTimeout, clearTimeout, setInterval, clearInterval };
   const decoder = keyDecoder();
-  let state = choiceStart(m), drawn = 0, armed = false;
-  let flush: ReturnType<typeof setTimeout> | undefined;
+  let state = choiceStart(m), drawn: string[] = [], armed = false, frame = 0;
+  let flush: ReturnType<typeof setTimeout> | undefined; let tick: ReturnType<typeof setInterval> | undefined;
   let stop: () => void = () => {};
-  const paint = (): void => { const lines = renderChoice(m, state, caps); io.write(drawChoice(lines, drawn)); drawn = lines.length; };
+  // a key redraws the question; a frame rewrites only the lines that changed (the squad above it)
+  const paint = (frameOnly = false): void => { const lines = renderChoice(m, state, caps, frame); io.write(frameOnly ? redrawChoice(drawn, lines) : drawChoice(lines, drawn.length)); drawn = lines; };
+  const ticks = caps.motion && m.frames ? m.frames - 1 : 0;
   const index = await new Promise<number>((resolve) => {
     const feed = (chunks: ReturnType<typeof decoder.feed>): void => {
       for (const chunk of chunks) for (const key of chunk.keys) {
@@ -60,11 +62,16 @@ export async function askChoice(m: ChoiceModel, caps: Caps, io: ChoiceIO): Promi
       feed(decoder.feed(chunk));
       flush = timers.setTimeout(() => { flush = undefined; feed(decoder.flush()); }, FLUSH_MS); // a lone ESC is the Esc key
     });
-    stop = (): void => { if (flush !== undefined) timers.clearTimeout(flush); off(); };
+    const still = (): void => { if (tick !== undefined) timers.clearInterval?.(tick); tick = undefined; };
+    stop = (): void => { if (flush !== undefined) timers.clearTimeout(flush); still(); off(); };
     try { io.setRawMode(true); } catch { /* not a terminal after all: the keys still arrive line by line */ }
-    timers.setTimeout(() => { armed = true; paint(); }, SETTLE_MS);
+    timers.setTimeout(() => {
+      armed = true; paint();
+      // the squad above the question moves for `frames` frames, then stays still
+      if (ticks > 0) tick = timers.setInterval?.(() => { frame++; paint(true); if (frame >= ticks) still(); }, FRAME_MS);
+    }, SETTLE_MS);
   }).finally(() => { stop(); try { io.setRawMode(false); } catch { /* terminal already gone */ } });
-  io.write(drawChoice([], drawn) + choiceSummary(m, index, caps) + '\n');
+  io.write(drawChoice([], drawn.length) + choiceSummary(m, index, caps) + '\n');
   return index;
 }
 
