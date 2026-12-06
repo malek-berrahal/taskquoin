@@ -647,6 +647,7 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
       }
       case 'run': {
         if (!arg) { fail(t('console.usage.run')); break; }
+        if (cmd.setup?.needed() && !(await offerSetup())) break;
         if ((await startRun(arg)) === 'eof') return exit();
         break;
       }

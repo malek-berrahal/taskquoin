@@ -872,3 +872,13 @@ test('first run (ADR-0022): with no AI assistant ready the setup is offered afte
   assert.deepEqual(asked(after), ['No AI assistant is ready. Set one up now?']);
   assert.deepEqual(s3.calls, []);
 });
+
+test('/run offers setup before dispatching a request when the configured assistant is signed out', async () => {
+  const later = picker([]);
+  const s = session(['/run Add a sum function', '/quit'], {
+    setup: { needed: () => true, run: async () => assert.fail('setup was declined') },
+  }, { choose: later.choose }, { setupDone: true });
+  await s.done;
+  assert.deepEqual(later.asked.map(m => m.question), ['No AI assistant is ready. Set one up now?']);
+  assert.deepEqual(s.calls, []);
+});
