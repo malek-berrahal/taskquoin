@@ -11,8 +11,8 @@ Fonctionnalité: Un run refusé l'est avant le premier appel payant
   Scénario: Une restriction non mesurée d'un challenger Codex refuse le run avant le planificateur
     Quand le propriétaire lance la demande "Ajouter une fonction sum"
     Alors la commande échoue avec le code 1
-    Et la sortie d'erreur contient "connector.write"
-    Et la sortie d'erreur contient "taskquoin accept-risk challenger connector.write"
+    Et la sortie d'erreur contient "write nothing to a remote service"
+    Et la sortie d'erreur contient "To allow it anyway, in your name: taskquoin accept-risk"
     Et aucun agent n'a été appelé
     Et aucune branche de run n'existe
 

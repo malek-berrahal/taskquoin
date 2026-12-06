@@ -29,6 +29,18 @@ export class GitWorkspace {
   }
 
   async isClean(): Promise<boolean> { return (await this.git(['status', '--porcelain'])).trim() === ''; }
+  /** What makes the tree not clean: git's two status letters and the path (a directory ends with `/`), in git's order. */
+  async dirtyPaths(): Promise<{ code: string; path: string }[]> {
+    const parts = (await this.git(['status', '--porcelain=v1', '-z'])).split('\0');
+    const out: { code: string; path: string }[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const e = parts[i]!;
+      if (e.length < 4) continue;
+      out.push({ code: e.slice(0, 2), path: e.slice(3) });
+      if (e[0] === 'R' || e[0] === 'C') i++; // a rename or copy is followed by its source path
+    }
+    return out;
+  }
   async head(): Promise<string> { return (await this.git(['rev-parse', 'HEAD'])).trim(); }
   async currentBranch(): Promise<string> { return (await this.git(['rev-parse', '--abbrev-ref', 'HEAD'])).trim(); }
   async branchHead(branch: string): Promise<string> { return (await this.git(['rev-parse', `refs/heads/${branch}`])).trim(); }

@@ -19,8 +19,17 @@ already enforces. Polish is welcome. Polish that lies about a state, or that sho
    re-read after the last keystroke and a change refuses. Input that arrived before the form was on screen is
    discarded, and so is anything in the same input chunk as the opening key (type-ahead, paste). After the form is
    shown, pasting the hash is allowed (the console cannot tell either), but an Enter inside a paste never submits. Esc,
-   an empty Enter and Ctrl+C cancel. The approver's identity comes from the existing contract (asked once per session,
-   kept in memory, recorded as `<name> (via <surface>)`), never from `whoami`, `$USER` or git config.
+   an empty Enter and Ctrl+C cancel. The approver's name is prefilled from `git config user.name` on every surface (the
+   command line, the Dashboard and the console), **shown on the approval screen and editable** (`--as`, `/as <name>`,
+   the form's name field); without a git name it is asked once per session. It is recorded as
+   `<name> (via <surface>)`. Never from `whoami` or `$USER`.
+   *Owner decision, 2026-12-06:* the name is a label recorded with the approval, not an identity check (the docs say
+   so), and asking a novice to type it by hand at every session added friction without adding proof. What makes the
+   approval a human act is the hash typed or pasted after the screen was shown, not the name.
+   **Starting a run** is a separate, lighter decision (same owner decision): free text typed in the console may start
+   a run after a choice question whose DEFAULT option is "No". Enter alone, Esc, Ctrl+C and the end of input start
+   nothing; starting takes a move to "Yes" and an Enter that came alone. This replaces "nothing starts without a
+   command". A choice question never approves and never accepts a risk: an option that engages opens the form.
 2. **Nothing is shown as ready, enforced or progressing unless a mechanism said so.** READY only from a gate verdict
    computed now; ENFORCED only for a measured mechanism; a percentage or a partly filled bar only from a real
    `done/total`. Unknown is displayed as unknown (`?`, `—`, "not measured"), never as a plausible default.
@@ -41,7 +50,7 @@ looked careful. It still turned a human decision into a key press.
 |---|---|
 | "lazygit approves with one key" | lazygit confirms a git action the user chose; here the key would approve code an AI wrote. Give speed elsewhere: one key opens the approval, the hash is large, 12 characters are all there is to type. |
 | "The hash is pinned before and after, so `y` is safe" | Pinning proves *what* would be approved, not *that a human chose it*. The retype is the human act. |
-| "Use whoami / git user for the approver" | An identity guessed from the OS is not an attestation. Reuse the contract: name asked once per session, recorded as `<name> (via <surface>)`. |
+| "Use whoami for the approver" | An identity guessed from the OS account is not an attestation. The name comes from `git config user.name` (the name the human already signs commits with), is shown before the hash is typed and stays editable; recorded as `<name> (via <surface>)` (owner decision 2026-12-06). |
 | "Confirm with y/N, that's still a confirmation" | A y/N survives type-ahead, paste and muscle memory. A 12-character retype does not. |
 | "A sweeping bar shows activity, not a percentage" | A frame of a sweeping bar is indistinguishable from "25 % done" in a screenshot, a slow terminal or a screen reader. Running = spinner + elapsed time + attempt. |
 | "Show the default model when it is unknown" | Then the screen claims a model nobody recorded. Show `?` and say why in help. |

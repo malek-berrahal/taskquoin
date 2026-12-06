@@ -12,7 +12,7 @@ Fonctionnalité: Verrou de politique avant chaque agent (prepareRun)
     Alors l'agent "challenger" est refusé pour "connector.write"
     Et l'agent "planner" est autorisé
     Quand le propriétaire lance la demande "Ajouter une fonction sum"
-    Alors la commande échoue avec un message contenant "agent challenger cannot start"
+    Alors la commande échoue avec un message contenant "agent challenger is blocked. Mandatory rule: write nothing to a remote service."
     Et aucun agent n'a été appelé
 
   Scénario: Une acceptation de risque est stockée hors du dépôt et rend l'agent autorisable

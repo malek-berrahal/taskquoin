@@ -51,6 +51,6 @@ Fonctionnalité: OpenCode — n'importe quelle IA écrit le code, sans commandes
   @sandbox
   Scénario: doctor dit à qui le code est envoyé via OpenCode, et par quels hôtes
     Soit le fournisseur "openai" connecté pour OpenCode
-    Quand le propriétaire exécute "doctor"
+    Quand le propriétaire exécute "doctor --details"
     Alors la commande réussit
     Et la sortie contient "openai via OpenCode (openai/gpt-6-astra) — hosts: chatgpt.com — planner, implementer, challenger"

@@ -154,6 +154,8 @@ command. While a run moves, the squad works under your eyes — Archi plans, Bin
 its +/− appear live), Pipo criticises — and the clean room shows your tests' result. See
 [The console](docs/getting-started/console.md).
 
+![The console during a run: the squad's office](docs/assets/screens/en/squad.svg)
+
 ![Archi, Bino and Pipo, the squad's mascots](docs/assets/mascots.png)
 
 ## Dashboard

@@ -1,7 +1,8 @@
 /**
  * `taskquoin console` — an interactive shell over the existing commands (no new workflow logic).
- * Human-only by design: plain text never starts anything (only `/` commands act), and `/approve` approves ONLY when the
- * human retypes the pending hash. It is never installed as slash commands INSIDE Claude Code or Codex, where a model
+ * Human-only by design: a request typed as plain text starts a run only after a question whose default answer is No
+ * (owner decision 2026-12-06; Enter alone starts nothing), and `/approve` approves ONLY when the human types or pastes
+ * the pending hash after it was shown. It is never installed as slash commands INSIDE Claude Code or Codex, where a model
  * could type them. The real boundary stays the control store: agents cannot write it, so they cannot approve at all.
  */
 import { projectSquad, type GateVerdict, type RunView, type SquadMember } from '@taskquoin/application';
@@ -9,13 +10,20 @@ import { n as nz, type Neutral } from './tui/neutral.ts';
 import { shownSquad } from './tui/view.ts';
 import { t, tn, type MessageKey } from './i18n/index.ts';
 import type { Caps } from './tui/caps.ts';
-import { paint } from './tui/tokens.ts';
+import { bold, paint, selected } from './tui/tokens.ts';
 import { renderHome, type HomeModel } from './tui/components/home.ts';
 import { renderApproval } from './tui/components/approval.ts';
+import { choiceAnswer, choiceSummary, choiceTyped, type ChoiceModel } from './tui/components/choice.ts';
+import { renderFooter } from './tui/components/status-bar.ts';
+import { barKeys } from './tui/keymap.ts';
 import { alignColumns, displayWidth } from './i18n/width.ts';
 export interface ConsoleIO {
-  /** Show `question` and return the next line typed, or undefined at end of input. */
-  ask(question: string): Promise<string | undefined>;
+  /** Show `question` and return the next line typed, or undefined at end of input. `bar`: the key bar to draw under it, where the cursor may move. */
+  ask(question: string, o?: { bar?: string }): Promise<string | undefined>;
+  /** A human is at a terminal: the questions that guide (what to do at a gate) are asked. Never of a script. */
+  terminal?: boolean;
+  /** The choice prompt with the arrows, where the cursor may move; absent, the question is asked in lines and answered by typing. */
+  choose?(m: ChoiceModel): Promise<number>;
   out(s?: string): void;
   err(s: string): void;
   /** Told whenever the current run changes (the Tab completer needs it). */
@@ -41,6 +49,8 @@ export interface ConsoleCommands {
   runs(): string[];
   /** Artifact names of a run (for Tab completion of `/show`). */
   artifacts?(run: string): string[];
+  /** git's user.name: the approver's name by default (shown on the approval screen, `/as` changes it). */
+  approver?(): string | undefined;
   /** The run as the approval screen shows it (already neutralised, shownRun) and the accepted risks in force. */
   approval(run: string): { run: RunView<Neutral>; acceptedRisks: string[] } | undefined;
 }
@@ -56,9 +66,12 @@ export function lineReader(src: { on(ev: 'line', fn: (l: string) => void): unkno
   const queue: string[] = []; let waiting: ((l: string | undefined) => void) | undefined; let closed = false;
   src.on('line', (l) => { if (waiting) { const w = waiting; waiting = undefined; w(l); } else queue.push(l); });
   src.on('close', () => { closed = true; if (waiting) { const w = waiting; waiting = undefined; w(undefined); } });
+  const discard = (): void => { if (o.discardTypeAhead && queue.length) { write(tn('console.typeAhead', queue.length) + '\n'); queue.length = 0; } };
   return {
+    /** Before a question that is not asked through `ask` (a choice): the lines typed ahead are dropped the same way. */
+    discard,
     ask(question: string): Promise<string | undefined> {
-      if (o.discardTypeAhead && queue.length) { write(tn('console.typeAhead', queue.length) + '\n'); queue.length = 0; }
+      discard();
       (o.showPrompt ?? write)(question);
       if (queue.length) return Promise.resolve(queue.shift());
       if (closed) return Promise.resolve(undefined);
@@ -102,6 +115,7 @@ const COMMAND_TABLE: readonly [string, DocKey | '', DocKey, Category][] = [
   ['/resume', '', 'console.doc.resume', 'run'],
   ['/show', 'console.doc.show.args', 'console.doc.show', 'review'],
   ['/approve', '', 'console.doc.approve', 'review'],
+  ['/as', 'console.doc.as.args', 'console.doc.as', 'review'],
   ['/dashboard', '', 'console.doc.dashboard', 'review'],
   ['/agents', '', 'console.doc.agents', 'diagnose'],
   ['/doctor', '', 'console.doc.doctor', 'diagnose'],
@@ -110,7 +124,7 @@ const COMMAND_TABLE: readonly [string, DocKey | '', DocKey, Category][] = [
   ['/help', '', 'console.doc.help', 'console'],
   ['/quit', '', 'console.doc.quit', 'console'],
 ];
-const BARE_ARGS: Record<string, string> = { '/use': '<run>', '/approve': '<plan|commit>' };
+const BARE_ARGS: Record<string, string> = { '/use': '<run>', '/approve': '[plan|commit]' };
 /** [command, arguments, description] in the current language. Computed at call time: nothing translated at module load. */
 export function commandDocs(): readonly [string, string, string][] {
   return COMMAND_TABLE.map(([c, a, d]) => [c, a ? t(a) : (BARE_ARGS[c] ?? ''), t(d)] as [string, string, string]);
@@ -129,32 +143,104 @@ function fitWidth(s: string, cols: number): string {
   return out + '…';
 }
 
+/** Commands that take an argument: choosing one in the menu inserts it with a space, ready for the argument. */
+const TAKES_ARGUMENT: ReadonlySet<string> = new Set(['/run', '/use', '/show', '/help', '/upgrade', '/as']);
+/** What the menu inserts for a chosen command (it never runs it: a second Enter does). */
+export const menuInsertion = (command: string): string => (TAKES_ARGUMENT.has(command) ? command + ' ' : command);
+
+export interface SlashMenuOptions {
+  /** The command the arrows chose, if it is still listed. */
+  selected?: string;
+  /** The terminal's rows: under 24, a window of 8 commands around the choice, with the real number of hidden ones. */
+  rows?: number;
+  /** The line that says the keys, in words (only where the arrows work). */
+  keys?: boolean;
+  charset?: 'utf8' | 'ascii';
+}
+export interface SlashMenuView { lines: string[]; /** The listed commands, in order (what the arrows walk). */ commands: string[]; /** Index in `lines` of the chosen command, or -1. */ at: number }
+const MENU_WINDOW = 8;
+
 /**
  * The "/" menu for what is typed so far: matching commands grouped under their category title, each with its
- * description, while no argument is typed. Every line fits `columns` (the description is cut first).
+ * description, while no argument is typed. Every line fits `columns` (the description is cut first). The chosen
+ * command is marked by a glyph in the first column (the painting adds bold and the selection background).
  */
-export function slashMenu(line: string, columns = 80): string[] {
-  if (!line.startsWith('/') || line.includes(' ')) return [];
+export function slashMenuView(line: string, columns = 80, o: SlashMenuOptions = {}): SlashMenuView {
+  if (!line.startsWith('/') || line.includes(' ')) return { lines: [], commands: [], at: -1 };
+  const utf8 = o.charset !== 'ascii';
   const rows = docLines();
-  const lines: string[] = [];
-  for (const cat of CATEGORIES) {
-    const idx = COMMAND_TABLE.map((e, i) => (e[3] === cat && e[0].startsWith(line) ? i : -1)).filter(i => i >= 0);
-    if (!idx.length) continue;
-    lines.push(fitWidth(t(`console.cat.${cat}`), columns), ...idx.map(i => fitWidth('  ' + rows[i], columns)));
+  const listed = COMMAND_TABLE.map((e, i) => ({ command: e[0], cat: e[3], row: rows[i]! })).filter(e => e.command.startsWith(line))
+    .sort((a, b) => CATEGORIES.indexOf(a.cat) - CATEGORIES.indexOf(b.cat));
+  const commands = listed.map(e => e.command);
+  if (!commands.length) return { lines: [], commands, at: -1 };
+  const chosen = o.selected === undefined ? -1 : commands.indexOf(o.selected);
+  let from = 0, to = listed.length;
+  if ((o.rows ?? 24) < 24 && listed.length > MENU_WINDOW) {
+    from = Math.max(0, Math.min((chosen < 0 ? 0 : chosen) - Math.floor(MENU_WINDOW / 2), listed.length - MENU_WINDOW));
+    to = from + MENU_WINDOW;
   }
-  return lines;
+  const lines: string[] = []; let at = -1; let cat: Category | undefined;
+  for (let i = from; i < to; i++) {
+    const e = listed[i]!;
+    if (e.cat !== cat) { cat = e.cat; lines.push(fitWidth(t(`console.cat.${cat}`), columns)); }
+    if (i === chosen) at = lines.length;
+    lines.push(fitWidth((i === chosen ? (utf8 ? '▸ ' : '> ') : '  ') + e.row, columns));
+  }
+  const hidden = listed.length - (to - from);
+  if (hidden > 0) lines.push(fitWidth('  ' + t('console.menu.more', { n: hidden }), columns));
+  if (o.keys) lines.push(fitWidth('  ' + t(utf8 ? 'console.menu.keys' : 'console.menu.keysAscii'), columns));
+  return { lines, commands, at };
 }
+export const slashMenu = (line: string, columns = 80): string[] => slashMenuView(line, columns).lines;
 
 /**
  * Terminal escapes that draw `items` under the input line and put the cursor back (relative moves: correct even when
  * the screen scrolls); always clears what was drawn before, so an empty list just erases the menu. Only where the
  * cursor may move (`consoleSurface(caps).menu`); the items are muted through the caps, so no colour without colour.
+ * `selected` is the index of the chosen item: bold on the selection background (its glyph is already in the text).
  */
-export function drawSlashMenu(o: { promptWidth: number; line: string; cursor: number; items: string[]; caps: Caps }): string {
-  const dim = (t: string) => paint('muted', t, o.caps);
+export function drawSlashMenu(o: { promptWidth: number; line: string; cursor: number; items: string[]; caps: Caps; selected?: number }): string {
+  return drawBelow({ ...o, lines: paintMenu(o.items, o.selected, o.caps) });
+}
+/** The menu's lines painted: muted, the chosen one bold on the selection background. */
+export const paintMenu = (items: readonly string[], chosen: number | undefined, caps: Caps): string[] =>
+  items.map((l, i) => (i === chosen ? selected(bold(l, caps), caps) : paint('muted', l, caps)));
+/** The same move for lines that are already painted (the menu, or the key bar): erase below the input, draw, put the cursor back. */
+export function drawBelow(o: { promptWidth: number; line: string; cursor: number; lines: readonly string[] }): string {
   let s = `\x1b[${o.promptWidth + displayWidth(o.line) + 1}G\x1b[J`;
-  if (o.items.length) s += '\n' + o.items.map(dim).join('\n') + `\x1b[${o.items.length}A`;
+  if (o.lines.length) s += '\n' + o.lines.join('\n') + `\x1b[${o.lines.length}A`;
   return s + `\x1b[${o.promptWidth + displayWidth(o.line.slice(0, o.cursor)) + 1}G`;
+}
+
+/**
+ * The arrow-key state of the "/" menu. Pure: `menuKey` says what a key does while a prompt waits.
+ * - the menu opens only by TYPING (a character, a backspace), never by recalling a history line: a recalled `/runs`
+ *   must not steal the arrows from the history;
+ * - the arrows choose only while it is open; Enter or Tab on a chosen command INSERTS it and never runs it;
+ * - Esc closes it until the line is emptied or sent; the arrows are the history again.
+ */
+export interface MenuState { open: boolean; closed: boolean; selected?: string }
+export const menuStart = (): MenuState => ({ open: false, closed: false });
+export type MenuAction = { kind: 'pass' } | { kind: 'redraw' } | { kind: 'insert'; text: string };
+export function menuKey(s: MenuState, key: 'up' | 'down' | 'enter' | 'tab' | 'esc', commands: readonly string[]): { state: MenuState; action: MenuAction } {
+  const shown = s.open && !s.closed && commands.length > 0;
+  if (!shown) return { state: s, action: { kind: 'pass' } };
+  const at = s.selected === undefined ? -1 : commands.indexOf(s.selected);
+  switch (key) {
+    case 'down': return { state: { ...s, selected: commands[(at + 1) % commands.length]! }, action: { kind: 'redraw' } };
+    case 'up': return { state: { ...s, selected: commands[at < 0 ? commands.length - 1 : (at + commands.length - 1) % commands.length]! }, action: { kind: 'redraw' } };
+    case 'esc': return { state: { open: false, closed: true }, action: { kind: 'redraw' } };
+    default:
+      if (at < 0) return { state: s, action: { kind: 'pass' } };
+      return { state: { open: false, closed: true }, action: { kind: 'insert', text: menuInsertion(commands[at]!) } };
+  }
+}
+/** After a key readline handled: typing opens the menu (unless Esc closed it for this line), an empty line resets it, a history move hides it. */
+export function menuAfter(s: MenuState, line: string, typed: boolean, commands: readonly string[]): MenuState {
+  if (line === '') return menuStart();
+  if (!typed) return { open: false, closed: s.closed };
+  const open = !s.closed && line.startsWith('/') && !line.includes(' ');
+  return { open, closed: s.closed, ...(open && s.selected !== undefined && commands.includes(s.selected) ? { selected: s.selected } : {}) };
 }
 
 /**
@@ -259,35 +345,170 @@ export async function animateLogo(write: (s: string) => void, sleep: (ms: number
   } finally { write('\x1b[?25h'); }
 }
 
-export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: string, caps: Caps = PLAIN): Promise<number> {
+/** What `/approve` accepts at its prompt, like `taskquoin approve --expect`: spaces anywhere and upper case are forgiven, then 12 to 64 hex characters that begin the pending hash. */
+export function matchesBinding(typed: string, binding: string): string | undefined {
+  const hash = typed.replace(/\s+/g, '').toLowerCase();
+  return /^[0-9a-f]{12,64}$/.test(hash) && binding.toLowerCase().startsWith(hash) ? hash : undefined;
+}
+
+/**
+ * The key bar under the prompt: what to type next, the waiting approval first. When it is narrow the labels go before
+ * the keys; if the keys alone are still too wide, the least useful entries go — never /help nor /quit, the last two.
+ */
+export function consoleKeyBar(waiting: { gate: 'plan' | 'commit'; artifact?: string } | undefined, caps: Caps): string {
+  const keys = barKeys('console', caps, waiting?.gate ?? 'idle').map(([k, l]): [string, string] => (k === '/show' && waiting?.artifact ? [`/show ${nz(waiting.artifact)}`, l] : [k, l]));
+  const bare = () => keys.reduce((w, [k]) => w + 1 + displayWidth(k), 0);
+  while (keys.length > 2 && bare() > caps.columns) keys.splice(keys.length - 3, 1);
+  return renderFooter(keys, '', caps);
+}
+
+export interface ConsoleStart {
+  /** `taskquoin "<request>"`: asked first, behind the "Start this run?" question (whose default starts nothing). */
+  request?: string;
+}
+
+export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: string, caps: Caps = PLAIN, start: ConsoleStart = {}): Promise<number> {
   let current: string | undefined;
   const read = new Map<string, Set<string>>(); // artifacts the human showed with /show, per run, this session
   let approver: string | undefined;
+  let fromGit = false; // the approver is git's user.name (shown as such, /as changes it)
   let failed = false; // exit code of the session: 1 if any command or approval failed (scripts must see it)
   const setCurrent = (r: string | undefined) => { current = r; io.setCurrent?.(r); };
   const fail = (msg: string) => { failed = true; io.err(msg); };
   const track = (code: number) => { if (code !== 0) failed = true; };
+  const exit = () => (failed ? 1 : 0);
+  /** A line that answered a typed question without naming an option: read next, as if typed at the prompt (nothing is swallowed). */
+  let carry: string | undefined;
+
+  /**
+   * A choice question. With the arrows where the terminal allows (`io.choose`), else typed (`[1-2, Enter = 1]`). The
+   * answer stays on screen as one line. Neither default does anything: see ChoiceModel.
+   */
+  const choose = async (m: ChoiceModel): Promise<number> => {
+    let index: number;
+    if (io.choose) index = await io.choose(m);
+    else {
+      const typed = choiceTyped(m, caps);
+      for (const l of typed.lines) io.out(l);
+      const line = await io.ask(typed.prompt);
+      const a = choiceAnswer(m, line);
+      if (a === undefined) carry = line;
+      index = a ?? m.cancel;
+    }
+    io.out(choiceSummary(m, index, caps));
+    return index;
+  };
+  const diffOf = (r: string): string | undefined => (cmd.artifacts?.(r) ?? []).filter(a => /^diff-\d+$/.test(a)).sort((a, b) => Number(a.slice(5)) - Number(b.slice(5))).at(-1);
+  const show = async (r: string, artifact: string | undefined): Promise<void> => {
+    const code = await cmd.show(r, artifact); track(code);
+    if (code === 0 && artifact) read.set(r, (read.get(r) ?? new Set()).add(artifact)); // only what was really shown
+  };
+
+  /** `/approve [plan|commit]`: the form of the waiting gate. True once `approve` accepted it; 'eof' when the input ended. */
+  const approveFlow = async (r: string, args: string[]): Promise<boolean | 'eof'> => {
+    const asked = args[0];
+    if (args.length > 1 || (asked !== undefined && asked !== 'plan' && asked !== 'commit')) { fail(t('console.usage.approve')); return false; }
+    const first = cmd.pending(r);
+    const gate = asked ?? first?.gate; // no argument: the gate that waits (there is never more than one)
+    if (!first || !gate) { fail(asked ? t('console.notWaiting', { run: r, gate: asked }) : t('console.nothingWaiting', { run: nz(r) })); return false; }
+    if (first.gate !== gate) { fail(t('console.notWaitingWaits', { run: r, gate, waits: first.gate })); return false; }
+    // The name FIRST, so the last thing typed before approving is the hash. It is git's user.name when there is one
+    // (shown on the screen, /as changes it), else asked; a `/…` line is never a name (HIGH 1).
+    if (!approver) { const g = cmd.approver?.()?.trim(); if (g) { approver = g; fromGit = true; } }
+    while (!approver) {
+      const n = (await io.ask(t('console.askName')))?.trim();
+      if (n === undefined) return 'eof';
+      if (n.startsWith('/')) { fail(t('console.cancelledCommand')); return false; }
+      if (n) { approver = n; fromGit = false; }
+    }
+    const p = cmd.pending(r); // re-read right before showing it: what is shown is what can be approved
+    if (!p || p.gate !== gate) { fail(t('console.notWaitingAnymore', { run: r, gate })); return false; }
+    const shown = cmd.approval(r);
+    if (!shown) { fail(t('console.notWaitingAnymore', { run: r, gate })); return false; }
+    // The screen shows the binding recorded in the run (the plan's hash, the reviewed tree). The working tree, the
+    // branch and the hash are checked by `approve` itself, as for `taskquoin approve`: no console-only logic (ADR-0015 §1).
+    const short = p.binding.slice(0, 12);
+    io.out(renderApproval({ run: shown.run, gate, binding: p.binding, read: read.get(r) ?? new Set(), acceptedRisks: shown.acceptedRisks, approver }, caps).join('\n'));
+    if (fromGit) io.out(t('console.approverFromGit', { name: nz(approver) }));
+    // The fingerprint alone on its line, no indent, no punctuation: a double click selects it. Pasting it is allowed.
+    io.out(t('console.fingerprint.intro'));
+    io.out(nz(short));
+    const typed = (await io.ask(t('console.fingerprint.prompt')))?.trim();
+    if (!typed) { io.out(t('console.cancelled')); return false; }
+    const hash = matchesBinding(typed, p.binding);
+    if (!hash) { fail(t('console.hashMismatch')); return false; }
+    // What was shown is what is approved: the pending binding is read again after the last keystroke (AC-6).
+    const now = cmd.pending(r);
+    if (!now || now.gate !== gate) { fail(t('console.notWaitingAnymore', { run: r, gate })); return false; }
+    if (now.binding !== p.binding) { fail(t(gate === 'commit' ? 'console.treeChanged' : 'console.planChanged')); return false; }
+    const code = await cmd.approve(r, gate, hash, `${approver} (via taskquoin console)`); track(code);
+    return code === 0;
+  };
+
+  /**
+   * After a run stopped at a gate, at a terminal: read, open the approval form, or later. The choice only routes: the
+   * form still needs the fingerprint typed or pasted, so no key approves. Not asked of a script (piped input).
+   */
+  const gateQuestion = async (r: string): Promise<'eof' | undefined> => {
+    if (!io.terminal) return undefined;
+    let initial = 0;
+    for (;;) {
+      const p = cmd.pending(r);
+      if (!p) return undefined;
+      const artifact = p.gate === 'plan' ? 'plan' : diffOf(r);
+      const m: ChoiceModel = { question: t(p.gate === 'plan' ? 'console.gate.planReady' : 'console.gate.commitReady'),
+        options: [t(p.gate === 'plan' ? 'console.gate.readPlan' : 'console.gate.readDiff'), t('console.gate.approve'), t('console.gate.later')], initial, cancel: 2 };
+      const pick = await choose(m);
+      if (pick === 0) { await show(r, artifact); initial = 1; continue; }
+      if (pick !== 1) return undefined;
+      const ok = await approveFlow(r, []);
+      if (ok === 'eof') return 'eof';
+      if (!ok) return undefined; // refused or cancelled: back to the prompt, whose key bar still names /approve
+      initial = 0;
+    }
+  };
+  const startRun = async (request: string): Promise<'eof' | undefined> => {
+    setCurrent(undefined); // never fall back silently to the previously selected run (Codex console review HIGH 2)
+    const r = await cmd.run(request); track(r.code);
+    if (r.runId) { setCurrent(r.runId); io.out(t('console.currentRun', { run: r.runId })); return gateQuestion(r.runId); }
+    io.out(t('console.noCurrentRun'));
+    return undefined;
+  };
+
   if (banner) io.out(banner);
   io.out(t('console.welcome'));
+  if (start.request?.trim()) { carry = start.request.trim(); io.out(promptFor() + nz(carry)); }
   for (;;) {
-    const line = await io.ask(promptFor(current, current ? cmd.pending(current)?.gate : undefined));
-    if (line === undefined) return failed ? 1 : 0;
+    let line: string | undefined;
+    if (carry !== undefined) { line = carry; carry = undefined; }
+    else {
+      const waiting = current ? cmd.pending(current) : undefined;
+      const artifact = waiting && current ? (waiting.gate === 'plan' ? 'plan' : diffOf(current)) : undefined;
+      line = await io.ask(promptFor(current, waiting?.gate), { bar: consoleKeyBar(waiting ? { gate: waiting.gate, ...(artifact ? { artifact } : {}) } : undefined, caps) });
+    }
+    if (line === undefined) return exit();
     let text = line.trim();
     if (!text) continue;
     // A CLI line typed in the console (`taskquoin show <run> plan`), or a read-only command without its slash, is
-    // run as the console command; a run id right after the command selects that run. /run always needs its slash.
-    const cli = /^taskquoin\s+(\S+)(.*)$/.exec(text) ?? (/^(show|status|runs|use|agents|doctor|skills|help|dashboard)\b(.*)$/.exec(text));
+    // run as the console command; a run id right after the command selects that run. /run always needs its slash;
+    // `approve` alone opens the form (the fingerprint is still typed there).
+    const cli = /^taskquoin\s+(\S+)(.*)$/.exec(text) ?? (/^(show|status|runs|use|agents|doctor|skills|help|dashboard)\b(.*)$/.exec(text)) ?? (/^(approve)((?:\s+(?:plan|commit))?)$/.exec(text));
     if (cli && commandDocs().some(([c]) => c === '/' + cli[1])) {
       const args = cli[2].trim().split(/\s+/).filter(Boolean).filter((a, i, all) => !a.startsWith('--') && !all[i - 1]?.startsWith('--'));
       if (args[0] && cli[1] !== 'use' && cmd.runs().includes(args[0])) setCurrent(args.shift()!);
       text = `/${cli[1]}${args.length ? ' ' + args.join(' ') : ''}`;
       io.out(t('console.asCommand', { command: nz(text) }));
     }
-    if (!text.startsWith('/')) { io.out(t('console.noCommand')); continue; }
+    if (!text.startsWith('/')) {
+      // Free text is a request: it starts a run only after a question whose default is No (Enter alone starts nothing).
+      const pick = await choose({ question: t('console.startRun'), options: [t('choice.no'), t('choice.yes')], initial: 0, cancel: 0 });
+      if (pick === 1 && (await startRun(text)) === 'eof') return exit();
+      continue;
+    }
     const [name, ...rest] = text.slice(1).split(/\s+/); const arg = text.slice(1 + name.length).trim();
     const needRun = (): string | undefined => { if (!current) fail(t('console.noRun')); return current; };
     switch (name) {
-      case 'quit': case 'exit': return failed ? 1 : 0;
+      case 'quit': case 'exit': return exit();
       case 'help': {
         if (!arg) { io.out(consoleHelp()); break; }
         const row = commandDocs().find(([c]) => c === '/' + arg.replace(/^\//, ''));
@@ -296,9 +517,7 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
       }
       case 'run': {
         if (!arg) { fail(t('console.usage.run')); break; }
-        setCurrent(undefined); // never fall back silently to the previously selected run (Codex console review HIGH 2)
-        const r = await cmd.run(arg); track(r.code);
-        if (r.runId) { setCurrent(r.runId); io.out(t('console.currentRun', { run: r.runId })); } else io.out(t('console.noCurrentRun'));
+        if ((await startRun(arg)) === 'eof') return exit();
         break;
       }
       case 'runs': track(await cmd.status()); break;
@@ -307,48 +526,27 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
         setCurrent(arg); io.out(t('console.currentRun', { run: nz(arg) })); break;
       }
       case 'status': { const r = needRun(); if (r) track(await cmd.status(r)); break; }
-      case 'show': {
+      case 'show': { const r = needRun(); if (r) await show(r, rest[0]); break; }
+      case 'resume': {
         const r = needRun(); if (!r) break;
-        const code = await cmd.show(r, rest[0]); track(code);
-        if (code === 0 && rest[0]) read.set(r, (read.get(r) ?? new Set()).add(rest[0])); // only what was really shown
+        const code = await cmd.resume(r); track(code);
+        if (code === 0 && (await gateQuestion(r)) === 'eof') return exit();
         break;
       }
-      case 'resume': { const r = needRun(); if (r) track(await cmd.resume(r)); break; }
       case 'dashboard': await cmd.dashboard(current); break; // the screen's own refusal is not a failed command
       case 'agents': track(await cmd.agents()); break;
       case 'doctor': track(await cmd.doctor()); break;
       case 'skills': track(await cmd.skills()); break;
       case 'upgrade': track(await cmd.upgrade(arg, io.ask)); break;
+      case 'as': {
+        // The approver's name for this session: a label recorded with the approval, not an identity check.
+        if (!arg) { io.out(approver ? t('console.approverIs', { name: nz(approver) }) : t('console.approverNone')); break; }
+        approver = arg; fromGit = false; io.out(t('console.approverIs', { name: nz(approver) })); break;
+      }
       case 'approve': {
         const r = needRun(); if (!r) break;
-        const gate = rest[0];
-        if (gate !== 'plan' && gate !== 'commit') { fail(t('console.usage.approve')); break; }
-        if (!cmd.pending(r) || cmd.pending(r)!.gate !== gate) { const p = cmd.pending(r); fail(p ? t('console.notWaitingWaits', { run: r, gate, waits: p.gate }) : t('console.notWaiting', { run: r, gate })); break; }
-        // The name FIRST, so the last thing typed before approving is the hash; a `/…` line is never a name (HIGH 1).
-        let cancelled = false;
-        while (!approver) {
-          const n = (await io.ask(t('console.askName')))?.trim();
-          if (n === undefined) return failed ? 1 : 0;
-          if (n.startsWith('/')) { cancelled = true; break; }
-          if (n) approver = n;
-        }
-        if (cancelled) { fail(t('console.cancelledCommand')); break; }
-        const p = cmd.pending(r); // re-read right before showing it: what is shown is what can be approved
-        if (!p || p.gate !== gate) { fail(t('console.notWaitingAnymore', { run: r, gate })); break; }
-        const shown = cmd.approval(r);
-        if (!shown) { fail(t('console.notWaitingAnymore', { run: r, gate })); break; }
-        // The screen shows the binding recorded in the run (the plan's hash, the reviewed tree). The working tree, the
-        // branch and the hash are checked by `approve` itself, as for `taskquoin approve`: no console-only logic (ADR-0015 §1).
-        const short = p.binding.slice(0, 12);
-        io.out(renderApproval({ run: shown.run, gate, binding: p.binding, read: read.get(r) ?? new Set(), acceptedRisks: shown.acceptedRisks, approver }, caps).join('\n'));
-        const typed = (await io.ask(t('console.retype', { hash: short })))?.trim();
-        if (!typed) { io.out(t('console.cancelled')); break; }
-        if (typed !== short) { fail(t('console.hashMismatch')); break; }
-        // What was shown is what is approved: the pending binding is read again after the last keystroke (AC-6).
-        const now = cmd.pending(r);
-        if (!now || now.gate !== gate) { fail(t('console.notWaitingAnymore', { run: r, gate })); break; }
-        if (now.binding !== p.binding) { fail(t(gate === 'commit' ? 'console.treeChanged' : 'console.planChanged')); break; }
-        track(await cmd.approve(r, gate, typed, `${approver} (via taskquoin console)`));
+        const ok = await approveFlow(r, rest);
+        if (ok === 'eof' || (ok && (await gateQuestion(r)) === 'eof')) return exit();
         break;
       }
       default: fail(unknownCommand(name));

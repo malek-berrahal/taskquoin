@@ -216,7 +216,7 @@ test('s shows the office and s or Esc the panels again; r a l p Tab leave it; no
   });
   const frame = renderDashboard(m, ui, mkCaps({ columns: 120, rows: 48, colorDepth: 0 }), now);
   assert.match(frame.join('\n'), /Bino — Developer/); assert.match(frame.join('\n'), /Step 4\/9 · Implementation/);
-  assert.match(frame.at(-1)!, /s squad .*read-only/);
+  assert.match(frame.at(-1)!, /s back .*read-only/);
   assert.match(renderDashboard(m, ui, mkCaps({ columns: 36, rows: 10 }), now).join(' '), /taskquoin status/, 'too small stays too small');
   // the same model and clock: the same frame (nothing to draw when nothing changed)
   assert.deepEqual(renderDashboard(m, ui, mkCaps({ columns: 120, rows: 48, motion: true }), now), renderDashboard(m, ui, mkCaps({ columns: 120, rows: 48, motion: true }), now));

@@ -62,8 +62,8 @@ test('accept-risk made in English still shows as an accepted risk under TASKQUOI
   const { ws, env, tq } = sandbox();
   git(ws, 'init', '-q'); assert.equal(tq('init').status, 0); noMemory(ws);
   assert.equal(tq('accept-risk', 'challenger', 'connector.write', '--reason', 'x', '--expires', '2099-01-01', '--as', 'owner').status, 0);
-  const en = tq('doctor');
-  const fr = spawnSync(process.execPath, [main, 'doctor'], { cwd: ws, env: { ...env, TASKQUOIN_LANG: 'fr' }, encoding: 'utf8' });
+  const en = tq('doctor', '--details');
+  const fr = spawnSync(process.execPath, [main, 'doctor', '--details'], { cwd: ws, env: { ...env, TASKQUOIN_LANG: 'fr' }, encoding: 'utf8' });
   assert.equal(fr.status, en.status);
   assert.match(fr.stdout, /⚠ connector\.write risque accepté \(approuvé par owner/);
   assert.match(en.stdout, /⚠ connector\.write accepted risk \(approved by owner/);
@@ -84,8 +84,12 @@ test('init: stack detection, manifest outside the repo, no overwrite, git requir
   const manifests = execFileSync('sh', ['-c', `find ${join(root, 'state')} -name manifest.json`], { encoding: 'utf8' }).trim().split('\n');
   assert.equal(manifests.length, 1);
   assert.ok(!manifests[0].startsWith(ws));
-  assert.equal(tq('init').status, 1, 'refuses to overwrite');
-  assert.match(tq('init').stderr, /already exists/);
+  // An initialised repository is not an error: the file is kept as it is, said so, and the onboarding runs again.
+  const again = tq('init');
+  assert.equal(again.status, 0, 'init on an initialised repository succeeds');
+  assert.match(again.stdout, /taskquoin\.yaml is already there: kept as it is \(never overwritten\)/);
+  assert.equal(again.stderr, '');
+  assert.equal(readFileSync(join(ws, 'taskquoin.yaml'), 'utf8'), y, 'never overwritten');
   { const ex = readFileSync(join(ws, '.git', 'info', 'exclude'), 'utf8'); assert.match(ex, /# taskquoin init[\s\S]*\.idea\//, 'editor folders excluded locally (onboarding)'); }
 });
 
@@ -93,7 +97,7 @@ test('doctor: refuses agents that cannot be certified and says why', () => {
   const { ws, tq } = sandbox();
   git(ws, 'init', '-q'); writeFileSync(join(ws, 'package.json'), '{}');
   assert.equal(tq('init').status, 0); noMemory(ws);
-  const r = tq('doctor');
+  const r = tq('doctor', '--details');
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stdout, /Bash sandbox .*✖/);
   assert.match(r.stdout, /Agent implementer \(claude\)/);
@@ -238,9 +242,13 @@ test('status text output: the list is unchanged; status <run> shows the timeline
   assert.ok(!/%/.test(lines.slice(1, 10).join('\n')), 'no percentage');
   assert.deepEqual(lines.slice(10), [
     '  Review it:   taskquoin show run-a plan  (and: challenge)',
-    `  Approve it:  taskquoin approve run-a plan --expect ${PLAN_HASH.slice(0, 12)} --as <your name>`,
+    // the short command (it asks for the hash); the run id is there because another run waits too
+    '  Approve it:  taskquoin approve run-a',
     `               (plan sha256 ${PLAN_HASH})`,
     ...HISTORY_A.map(h => `  ${h.at}  ${h.node.padEnd(15)} ${h.outcome}`),
+    // the fingerprint alone on the LAST line: no indent, no punctuation (a double click selects it)
+    '  Plan fingerprint, to retype or paste:',
+    PLAN_HASH.slice(0, 12),
     '',
   ]);
 });
@@ -270,7 +278,8 @@ test('status and check --json are byte-identical whatever the language; the text
   const t = run('fr', 'status', 'run-a').stdout;
   assert.match(t, /Run run-a — waiting-approval à approve-plan \(tentative 0, branche taskquoin\/run-a\)/);
   assert.match(t, /^  Relire :\s+taskquoin show run-a plan  \(et : challenge\)$/m);
-  assert.match(t, /^  Approuver :\s+taskquoin approve run-a plan --expect/m);
+  assert.match(t, /^  Approuver :\s+taskquoin approve run-a$/m);
+  assert.match(t, /^  Empreinte du plan, à retaper ou coller :\n[0-9a-f]{12}\n$/m);
   assert.match(run('fr', 'show').stderr, /usage : taskquoin show/);
   assert.match(run('fr', 'status', 'run-zzz').stderr, /taskquoin : run inconnu run-zzz/);
   assert.match(run('fr', 'skills', 'revoke').stderr, /usage : taskquoin skills revoke/);
@@ -385,7 +394,7 @@ test('api judges: doctor says where the code goes (no network call); check certi
   const { ws, env, tq } = sandbox();
   git(ws, 'init', '-q'); assert.equal(tq('init').status, 0); withJudge(ws);
   (env as Record<string, string>).DEEPSEEK_API_KEY = 'sk-test';
-  const d = tq('doctor');
+  const d = tq('doctor', '--details');
   assert.match(d.stdout, /This project's code is sent to:/);
   assert.match(d.stdout, /Anthropic \(Claude Code\) — planner, implementer/);
   assert.match(d.stdout, /OpenAI \(Codex\) — challenger/);
@@ -430,7 +439,7 @@ test('init by installed tools: Claude only → a Claude-only config + detected A
   assert.match(r.stdout, /DEEPSEEK_API_KEY/); assert.match(r.stdout, /uncomment them/);
   const YAML = require('yaml'); const cfg = YAML.parse(text);
   assert.equal(cfg.agents.challenger.runtime, 'claude'); assert.equal(cfg.providers, undefined, 'nothing active');
-  assert.match(only.tq('doctor').stdout, /same model as the implementer/);
+  assert.match(only.tq('doctor', '--details').stdout, /same model as the implementer/);
   const codex = sandbox({ codex: 'codex-cli 0.157.1' } as never);
   git(codex.ws, 'init', '-q');
   const c = codex.tq('init');
@@ -477,11 +486,11 @@ test('init with OpenCode only: an all-OpenCode config with verify.command and a 
 
 test('doctor: OpenCode runtime and file sandbox lines; where the code goes, with the measured hosts; not connected → connect hint', () => {
   const { tq } = ocProject(false);
-  let r = tq('doctor'); assert.equal(r.status, 1);
+  let r = tq('doctor', '--details'); assert.equal(r.status, 1);
   assert.match(r.stdout, /Runtime opencode: 1\.19\.5 .*✔/); assert.match(r.stdout, /File sandbox \(bubblewrap\): /);
   assert.match(r.stdout, /openai via OpenCode \(openai\/[^)]+\) — hosts: chatgpt\.com — planner, implementer, challenger/);
   assert.match(r.stdout, /provider "openai" is not connected for Taskquoin — run: taskquoin connect opencode/);
-  r = ocProject(true).tq('doctor'); assert.doesNotMatch(r.stdout, /is not connected/);
+  r = ocProject(true).tq('doctor', '--details'); assert.doesNotMatch(r.stdout, /is not connected/);
 });
 
 test('run with an OpenCode judge whose provider is not connected is refused before anything changes', () => {
@@ -497,7 +506,7 @@ test('final review (C1): a provider/sign-in mode whose hosts were never measured
   git(ws, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', 'openrouter');
   const d = join(root, 'state', 'taskquoin', 'opencode', 'data', 'opencode'); mkdirSync(d, { recursive: true });
   writeFileSync(join(d, 'auth.json'), JSON.stringify({ openrouter: { type: 'api', key: 'SECRET' } }), { mode: 0o600 });
-  const r = tq('doctor'); assert.equal(r.status, 1);
+  const r = tq('doctor', '--details'); assert.equal(r.status, 1);
   assert.match(r.stdout, /connection "openrouter" \(api\) is not measured with OpenCode 1\.19\.5/);
   assert.match(tq('run', 'add sum').stderr, /is not measured/);
 });
@@ -523,7 +532,7 @@ test('doctor: the PATH claude is not measured but the measured one is still inst
   writeFileSync(join(dir, measured), `#!/bin/sh\necho "${measured} (Claude Code)"\n`); chmodSync(join(dir, measured), 0o755);
   git(ws, 'init', '-q'); writeFileSync(join(ws, 'package.json'), '{}');
   assert.equal(tq('init').status, 0); noMemory(ws);
-  const r = tq('doctor');
+  const r = tq('doctor', '--details');
   assert.match(r.stdout, new RegExp(`Runtime claude: installed 9\\.9\\.9 \\(not measured\\) → using ${measured.replace(/\./g, '\\.')} \\(measured\\) \\(`));
   assert.doesNotMatch(r.stdout, /Agent implementer \(claude\)[^\n]*\n[^\n]*runtime-version/);
 });
@@ -549,7 +558,7 @@ test('doctor (CLI): an unmeasured claude with nothing measured installed points 
   const { ws, tq } = sandbox({ claude: '9.9.9 (Claude Code)', codex: 'codex-cli 0.157.1' });
   git(ws, 'init', '-q'); writeFileSync(join(ws, 'package.json'), '{}');
   assert.equal(tq('init').status, 0); noMemory(ws);
-  const r = tq('doctor');
+  const r = tq('doctor', '--details');
   assert.match(r.stdout, /◆ Action required {2}Claude Code 9\.9\.9 is not measured and \S+ is not installed — run taskquoin upgrade install/);
   assert.doesNotMatch(r.stdout, /— \/upgrade/);
   assert.match(tq('nope').stderr, /usage: taskquoin <[^\n]*\|upgrade \[auto\|path\|install\] \[--offline\]\|/);
@@ -564,15 +573,15 @@ test('doctor: a measured Claude Code installed but not used says why (versions/ 
   git(ws, 'init', '-q'); writeFileSync(join(ws, 'package.json'), '{}');
   assert.equal(tq('init').status, 0); noMemory(ws);
   const v = measured.replace(/\./g, '\\.');
-  let r = tq('doctor');
+  let r = tq('doctor', '--details');
   assert.match(r.stdout, new RegExp(`Claude Code ${v} is installed but not used: it or its folder is writable by group or others — run chmod go-w ${dir} ${dir}/${v}`));
   assert.doesNotMatch(r.stdout, /is not installed/);
   chmodSync(dir, 0o755);
   mkdirSync(join(env.XDG_STATE_HOME, 'taskquoin'), { recursive: true });
   writeFileSync(join(env.XDG_STATE_HOME, 'taskquoin', 'preferences.json'), JSON.stringify({ runtimeSelection: { claude: 'path' } }));
-  r = tq('doctor');
+  r = tq('doctor', '--details');
   assert.match(r.stdout, new RegExp(`Claude Code ${v} is installed but not used: the choice is PATH only — run taskquoin upgrade auto`));
-  const fr = spawnSync(process.execPath, [main, 'doctor'], { cwd: ws, env: { ...env, TASKQUOIN_LANG: 'fr' }, encoding: 'utf8' });
+  const fr = spawnSync(process.execPath, [main, 'doctor', '--details'], { cwd: ws, env: { ...env, TASKQUOIN_LANG: 'fr' }, encoding: 'utf8' });
   assert.match(fr.stdout, new RegExp(`Claude Code ${v} est installé mais pas utilisé : le choix est « PATH seul » — lancez taskquoin upgrade auto`));
 });
 
@@ -604,7 +613,7 @@ test('host(): a relative HOME falls back to the account home for the measured Cl
   writeFileSync(join(dir, measured), `#!/bin/sh\necho "${measured} (Claude Code)"\n`); chmodSync(join(dir, measured), 0o755);
   git(ws, 'init', '-q'); writeFileSync(join(ws, 'package.json'), '{}');
   assert.equal(tq('init').status, 0); noMemory(ws);
-  const r = spawnSync(process.execPath, ['--import', accountHomePreload(root), main, 'doctor'], { cwd: ws, env: { ...env, HOME: 'rel', TQ_TEST_ACCOUNT_HOME: root }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['--import', accountHomePreload(root), main, 'doctor', '--details'], { cwd: ws, env: { ...env, HOME: 'rel', TQ_TEST_ACCOUNT_HOME: root }, encoding: 'utf8' });
   assert.match(r.stdout, new RegExp(`Runtime claude: installed 9\\.9\\.9 \\(not measured\\) → using ${measured.replace(/\./g, '\\.')} \\(measured\\)`), r.stdout + r.stderr);
 });
 
@@ -620,7 +629,7 @@ test('upgrade path with a preferences file that cannot be written: a translated 
   assert.deepEqual(readdirSync(state).filter(n => n.endsWith('.tmp')), []);
   const c = spawnSync(process.execPath, [main, 'console'], { cwd: ws, env: { ...env, TASKQUOIN_OFFLINE: '1' }, input: '/upgrade path\n/help\n/quit\n', encoding: 'utf8' });
   assert.match(c.stderr, /Cannot save the choice/);
-  assert.match(c.stdout, /\/approve <plan\|commit>/, 'the session went on after the failed save (/help answered)');
+  assert.match(c.stdout, /\/approve \[plan\|commit\]/, 'the session went on after the failed save (/help answered)');
   assert.equal(c.status, 1, 'the failed command still fails the session for scripts');
 });
 
@@ -909,7 +918,8 @@ test('run on a Cargo.toml-only repository: the implementer refusal gives the con
   git(ws, 'init', '-q'); writeFileSync(join(ws, 'Cargo.toml'), '[package]\n'); assert.equal(tq('init').status, 0); noMemory(ws);
   git(ws, 'add', '.'); git(ws, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'cfg');
   const r = tq('run', 'Add a sum');
-  assert.equal(r.status, 1, r.stdout + r.stderr); assert.match(r.stderr, /agent implementer cannot start/);
+  assert.equal(r.status, 1, r.stdout + r.stderr); assert.match(r.stderr, /agent implementer is blocked\. Mandatory rule: config\.modify\. Claude Code says it complies, but Taskquoin could not measure it\./);
+  assert.doesNotMatch(r.stderr, /ADR-|ENFORCED|deny-all/, 'the engine words stay in doctor --details');
   assert.doesNotMatch(r.stderr, /accept-risk/);
   assert.match(r.stderr, /shell\.run/); assert.match(r.stderr, /verify\.command/);
   const fr = spawnSync(process.execPath, [main, 'run', 'Add a sum'], { cwd: ws, env: { ...env, TASKQUOIN_LANG: 'fr' }, encoding: 'utf8' });
@@ -1062,7 +1072,7 @@ test('doctor and accept-risk: root and capability parameters are neutralised', (
   const evilDir = join(ws, 'a' + CH(0x1b) + '[31mb'); mkdirSync(evilDir);
   const run = (...a: string[]) => spawnSync(process.execPath, [main, ...a], { cwd: evilDir, env, encoding: 'utf8' });
   git(evilDir, 'init', '-q'); assert.equal(run('init').status, 0);
-  const d = run('doctor');
+  const d = run('doctor', '--details');
   assert.ok(!d.stdout.includes(CH(0x1b)), JSON.stringify(d.stdout.slice(0, 200)));
   assert.ok(d.stdout.includes('a' + MK('ESC') + '[31mb'));
   const a = run('accept-risk', 'challenger', 'fs.read' + CH(0x1b) + '[2J', '--reason', 'x', '--expires', '2099-01-01', '--as', 'o');
@@ -1073,7 +1083,7 @@ test('console banner and doctor share one definition of ready: a skill error ref
   const { ws, env, tq } = sandbox();
   git(ws, 'init', '-q'); assert.equal(tq('init').status, 0); noMemory(ws);
   const count = () => {
-    const d = tq('doctor');
+    const d = tq('doctor', '--details');
     const m = /Verdict: (\d+) of (\d+) agents can run/.exec(d.stdout);
     const doctorReady = m ? Number(m[1]) : Number(/Verdict: all (\d+)/.exec(d.stdout)?.[1] ?? NaN);
     const c = spawnSync(process.execPath, [main, 'console'], { cwd: ws, env: { ...env, TASKQUOIN_OFFLINE: '1', NO_COLOR: '1' }, input: '/quit\n', encoding: 'utf8' });

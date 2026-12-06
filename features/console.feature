@@ -8,54 +8,54 @@ Fonctionnalité: Console interactive — les mêmes commandes, approuvées par u
     Et Taskquoin initialisé dans ce dépôt, mémoire désactivée
     Et le propriétaire de test a accepté le risque "connector.write" pour l'agent "challenger"
 
-  Scénario: L'aide de la console, et un texte libre ne lance rien
+  Scénario: L'aide de la console, et un texte libre pose la question « Lancer ce run ? » dont la réponse par défaut ne lance rien
     Soit la langue est "fr"
     Quand le propriétaire tape dans la console : /help ; ajoute une fonction sum ; /quit
-    Alors la sortie contient "/approve <plan|commit>"
-    Et la sortie contient "Rien n'est lancé sans commande"
+    Alors la sortie contient "/approve [plan|commit]"
+    Et la sortie contient "Lancer ce run ? › Non"
     Et aucun run n'a été lancé
 
   Scénario: Une commande inconnue propose la plus proche, et /help explique une commande
     Soit la langue est "fr"
     Quand le propriétaire tape dans la console : /aprove ; /help approve ; /quit
     Alors la sortie d'erreur contient "vouliez-vous dire /approve"
-    Et la sortie contient "/approve <plan|commit>"
+    Et la sortie contient "/approve [plan|commit]"
     Et aucun run n'a été lancé
 
   @sandbox
   Scénario: De la demande au commit depuis la console, en retapant chaque hash
     Quand le propriétaire tape dans la console : /run Ajouter une fonction sum ; /quit
     Alors le run attend l'approbation "approve-plan"
-    Quand le propriétaire tape dans la console : /use <run> ; /show plan ; /approve plan ; alice ; <hash> ; /quit
+    Quand le propriétaire tape dans la console : /use <run> ; /show plan ; /as alice ; /approve plan ; <hash> ; /quit
     Alors le run attend l'approbation "approve-commit"
     Quand le propriétaire tape dans la console : /use <run> ; /show ; /quit
     Alors la sortie contient "verify-1  "
     Et la sortie contient "red-1  "
-    Quand le propriétaire tape dans la console : /use <run> ; /approve commit ; alice ; <hash> ; /quit
+    Quand le propriétaire tape dans la console : /use <run> ; /as alice ; /approve commit ; <hash> ; /quit
     Alors le run est "completed"
     Et le dernier commit de la branche du run contient "Commit-Approved-By: alice (via taskquoin console)"
 
   @sandbox
   Scénario: Un fichier non suivi dans l'arbre de travail : /approve commit fait exactement ce que fait taskquoin approve
     Quand le propriétaire tape dans la console : /run Ajouter une fonction sum ; /quit
-    Et le propriétaire tape dans la console : /use <run> ; /approve plan ; alice ; <hash> ; /quit
+    Et le propriétaire tape dans la console : /use <run> ; /as alice ; /approve plan ; <hash> ; /quit
     Alors le run attend l'approbation "approve-commit"
     Quand le développeur modifie "notes.txt" avant d'approuver
-    Et le propriétaire tape dans la console : /use <run> ; /approve commit ; alice ; <hash> ; /quit
+    Et le propriétaire tape dans la console : /use <run> ; /as alice ; /approve commit ; <hash> ; /quit
     Alors la sortie contient "Bound to the git tree"
     Et la sortie d'erreur ne contient pas "nothing is approved"
     Et le run est "waiting-approval" avec la raison contenant "changed after approval — re-verified and re-reviewed"
     Et aucun commit n'a été créé sur la branche du run
-    Quand le propriétaire tape dans la console : /use <run> ; /approve commit ; alice ; <hash> ; /quit
+    Quand le propriétaire tape dans la console : /use <run> ; /as alice ; /approve commit ; <hash> ; /quit
     Alors le run est "completed"
     Et le dernier commit contient le fichier "notes.txt"
 
   @sandbox
   Scénario: /approve montre ce que l'approbation lie, ce qu'il y a à lire et ce qui a été lu, avant de demander le hash
     Quand le propriétaire tape dans la console : /run Ajouter une fonction sum ; /quit
-    Et le propriétaire tape dans la console : /use <run> ; /approve plan ; alice ; <hash> ; /quit
+    Et le propriétaire tape dans la console : /use <run> ; /as alice ; /approve plan ; <hash> ; /quit
     Alors le run attend l'approbation "approve-commit"
-    Quand le propriétaire tape dans la console : /use <run> ; /show diff-1 ; /approve commit ; alice ; <hash> ; /quit
+    Quand le propriétaire tape dans la console : /use <run> ; /show diff-1 ; /as alice ; /approve commit ; <hash> ; /quit
     Alors la sortie contient "Commit approval"
     Et la sortie contient "Bound to the git tree"
     Et la sortie contient "passed"
@@ -65,7 +65,7 @@ Fonctionnalité: Console interactive — les mêmes commandes, approuvées par u
     Et la sortie contient "Read this session"
     Et la sortie contient "✔ diff-1"
     Et la sortie contient "alice (via taskquoin console)"
-    Et la sortie contient "Bound to the git tree" avant "Retype "
+    Et la sortie contient "Bound to the git tree" avant "Fingerprint: "
     Et le run est "completed"
 
   @sandbox
@@ -85,9 +85,10 @@ Fonctionnalité: Console interactive — les mêmes commandes, approuvées par u
   Scénario: Un hash mal retapé n'approuve rien
     Soit la langue est "fr"
     Quand le propriétaire tape dans la console : /run Ajouter une fonction sum ; /quit
-    Et le propriétaire tape dans la console : /use <run> ; /approve plan ; alice ; 000000000000 ; /quit
+    Et le propriétaire tape dans la console : /use <run> ; /as alice ; /approve plan ; 000000000000 ; /quit
     Alors la sortie d'erreur contient "ne correspond pas"
     Et le run attend l'approbation "approve-plan"
-    Quand le propriétaire tape dans la console : /use <run> ; /approve plan ; /quit ; /quit
-    Alors la sortie d'erreur contient "une commande n'est pas un nom"
+    Quand le propriétaire tape dans la console : /use <run> ; /approve ; /quit ; /quit
+    Alors la sortie contient "Signé avec votre nom git (owner)"
+    Et la sortie d'erreur contient "ne correspond pas"
     Et le run attend l'approbation "approve-plan"

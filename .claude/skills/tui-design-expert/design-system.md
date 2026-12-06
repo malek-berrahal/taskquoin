@@ -147,7 +147,13 @@ state word, the hash, or the action a human must take.
 - Dashboard: keys work in both cases (`r`/`R`). `r` runs, `a` agents, `d` diff, `l` log, `v` verify, `p` approvals,
   `?` help, `q` quit (leaving is harmless: read-only); `Tab` cycles panels; `j k ↑ ↓` move; `g G` top/bottom;
   `PgUp PgDn`; `/` search, `n N` next/previous match; `Esc` closes the overlay or form.
-- **No key approves, rejects, resumes or starts a run.** A key may open the screen where the human types.
+- **No single key approves, rejects, resumes or starts a run.** A key may open the screen where the human types.
+  Starting a run from free text goes through a choice question whose default option is "No" (owner decision
+  2026-12-06): the option under the cursor at first, Esc and Ctrl+C never start anything.
+- **Choice questions** (`tui/components/choice.ts`): one option per line, the highlighted one carried by the `cursor`
+  glyph AND bold on `sel` (never colour alone); the option highlighted first and the one Esc answers have no effect;
+  Enter answers only when it came alone in its input chunk; a digit moves the highlight without answering; where the
+  cursor may not move the same question is asked in appended lines and answered by a typed number.
 - Raw mode: Ctrl+C (`\x03`) cancels the open form or overlay; with none open it leaves the dashboard (terminal
   restored). A real SIGINT/SIGTERM from outside restores the terminal and exits 130/143. Treat each input chunk as one event: a chunk with more than one key while a form opens is type-ahead or
   a paste and is dropped, never replayed.

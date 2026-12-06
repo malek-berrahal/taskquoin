@@ -71,9 +71,9 @@ test('AC-4: the console shows every hostile string as markers, over every comman
   live.push(p);
   const s = await consoleSession(p);
   await s.run('/runs'); await s.run(`/use ${RUN(1)}`); await s.run('/status'); await s.run('/show'); await s.run('/show diff-1'); await s.run('/show plan');
-  await s.run(`/show ${HOSTILE_ART}`); await s.run('/agents'); await s.run('/help'); await s.run('/approve commit', { replies: ['me', ''] });
+  await s.run(`/show ${HOSTILE_ART}`); await s.run('/agents'); await s.run('/help'); await s.run('/approve commit', { replies: [''] }); // the name is git's; Enter alone at the fingerprint cancels
   await s.run(`/use ${RUN(0)}`); await s.run('/status'); await s.run('/show');
-  await s.run(`/${E}[31mnope`); await s.run('/doctor', { until: /Verdict/ });
+  await s.run(`/${E}[31mnope`); await s.run('/doctor', { until: /taskquoin doctor --details/ });
   const r = await s.quit();
   // the terminal's own echo of what the test TYPED is the user's keystrokes, not program output: taken out
   const out = r.out.split(`src/evil${String.fromCharCode(0x202e)}.js`).join('').split('/nope').join('');
