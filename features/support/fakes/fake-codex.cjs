@@ -4,6 +4,8 @@
 const fs = require('fs');
 const args = process.argv.slice(2);
 if (args.includes('--version')) { process.stdout.write('codex-cli 0.157.1\n'); process.exit(0); }
+// A signed-in Codex (the first-run flow asks `codex login status`: exit 0 = signed in)
+if (args[0] === 'login' && args[1] === 'status') { process.stdout.write('Logged in using ChatGPT\n'); process.exit(0); }
 const out = args[args.indexOf('-o') + 1];
 let stdin = ''; process.stdin.on('data', d => (stdin += d)); process.stdin.on('end', () => {
   const codeReview = /independent code reviewer/.test(stdin);

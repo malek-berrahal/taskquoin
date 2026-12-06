@@ -103,16 +103,42 @@ comparative live benchmark (Claude Code alone, Codex alone, GitHub Copilot, thro
 
 ## Quick start
 
-```bash
-# 1. Install (Linux / WSL2, Node.js 22.18 or later)
-sudo apt install -y bubblewrap socat
-npm install -g taskquoin                 # signed release with npm provenance; from source: docs/getting-started/installation.md
+**1. What you need.** Linux or WSL2, Node.js 22.18 or later, git, and a Claude or ChatGPT account (Taskquoin provides
+no model). Then:
 
-# 2. Prepare your repository
+```bash
+sudo apt install -y bubblewrap socat     # the sandbox and the clean room where your tests run
+npm install -g taskquoin                 # signed release with npm provenance; from source: docs/getting-started/installation.md
+```
+
+**2. Open your project.**
+
+```bash
 cd ~/my-project                          # a git repository with a test command
-taskquoin init                           # writes taskquoin.yaml; offers to commit it and to accept the Codex risk
-                                         # (--yes: no questions; editor folders are kept out of runs, locally)
-taskquoin doctor                         # certifies each agent; says where your code goes
+taskquoin
+```
+
+The first time, the console asks which AI you use (Claude, or ChatGPT / Codex), installs it after you choose
+**Install** (the exact command first), opens its sign-in, sets up `taskquoin.yaml` and checks the machine. Archi, Bino
+and Pipo follow every step:
+
+![The first run: which AI assistant?](docs/assets/screens/en/first-run.svg)
+
+**3. Ask.** Type what you want at `taskquoin ›`, for example `add a hello function`, and confirm **Start this run?**.
+Read the plan to the end, then approve it. Read the code the agents wrote, then type the short word shown to approve
+it. Taskquoin commits on the branch `taskquoin/<run>` and offers to merge it locally (**No** is selected first);
+nothing is ever pushed.
+
+### For scripts and CI
+
+The same steps without a question:
+
+```bash
+taskquoin init --yes                     # writes taskquoin.yaml, commits it, accepts the Codex reviewer's risk in your git name
+taskquoin run "Add a sum function"       # plan → critique → waits for you
+taskquoin status <run>                   # shows the fingerprint (hash) to approve
+taskquoin approve <run> plan --expect <hash> --as you
+taskquoin approve <run> commit --expect <hash> --as you   # commit on taskquoin/<run>, then the git commands to merge it
 ```
 
 If `doctor` reports the Codex reviewer as refused on `connector.write` (the restriction is claimed by Codex but not
@@ -121,16 +147,6 @@ fits your project:
 
 ```bash
 taskquoin accept-risk challenger connector.write --reason "Codex reviews read-only; no connector configured" --expires 2026-12-31 --as you
-```
-
-```bash
-# 3. Run, read, approve
-taskquoin run "Add a sum function"       # plan → critique → waits for you
-taskquoin status <run>                   # shows the exact approve command and hash
-taskquoin show <run> plan                # read the plan
-taskquoin approve <run> plan --expect <hash> --as you
-taskquoin show <run> diff-1              # read the exact diff (and verify-1, red-1, review-1)
-taskquoin approve <run> commit --expect <hash> --as you   # commit on taskquoin/<run>, then the 2 git commands to merge it
 ```
 
 ![Approving the plan, then the commit](docs/assets/screens/en/approve.svg)
@@ -204,8 +220,11 @@ The console speaks your language: English, 日本語 and العربية below, a
 
 - Node ≥ 22.18 (runs TypeScript natively) and git.
 - Linux: `bubblewrap` and `socat` (sandboxes and the clean room).
-- At least one coding runtime: Claude Code (signed in), or OpenCode 1.19.5 (`taskquoin connect opencode`); Codex CLI
-  for the default reviewer; API keys (environment variables) for any API judge you add.
+- An account with an AI: a Claude subscription or an Anthropic key, or a ChatGPT subscription. Taskquoin provides no
+  model.
+- A coding tool, signed in: Claude Code 2.1.327, or OpenCode 1.19.5 signed in to ChatGPT with Codex 0.157.1 as the
+  reviewer. The console installs them for you, with your consent, at the versions Taskquoin measured.
+- API keys (environment variables) only for an API judge you add.
 
 ## Develop
 

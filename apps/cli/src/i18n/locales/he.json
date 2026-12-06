@@ -46,7 +46,6 @@
   "cli.init.detected": "ℹ זוהה AI: {list} — מוצע כהערות ב-{config}; בטלו את ההערה כדי להשתמש בהם (קוד הפרויקט הזה יישלח אליהם)",
   "cli.init.noProvider": "אין, הריצו: taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ OpenCode בלבד: בחרו את המודל ב-{config} (agents.*.model, בפורמט ספק/מודל) — ספקים מחוברים: {providers}",
-  "cli.init.needImplementer": "⚠ המפתח דורש Claude Code או OpenCode: התקינו Claude Code או OpenCode כדי להתחיל הרצות",
   "cli.init.claudeOnly": "ℹ Claude Code בלבד: גם הסוקר הוא Claude (אותו מודל כמו המפתח) — אם זוהה AI, שופט עצמאי מוצע כהערה",
   "cli.init.next": "הבא: taskquoin doctor",
   "cli.gate.agent": "סוכן {id} ({runtime})",

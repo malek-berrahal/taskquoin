@@ -227,3 +227,10 @@ test('defaultConfig with OpenCode only: planner, implementer and challenger on O
   assert.deepEqual(parseConfig(renderConfig(c)), c);
   assert.equal(defaultConfig('node', { claude: true, codex: false, opencode: true }).agents.implementer.runtime, 'claude');
 });
+test('defaultConfig with OpenCode and Codex (ChatGPT / Codex): planner and implementer on OpenCode, the challenger on Codex', () => {
+  const c = defaultConfig('node', { claude: false, codex: true, opencode: true });
+  assert.deepEqual(Object.values(c.agents).map((a) => a.runtime), ['opencode', 'opencode', 'codex']);
+  assert.equal(c.agents.challenger.model, undefined);
+  assert.equal(c.verify?.command, 'npm test');
+  assert.deepEqual(parseConfig(renderConfig(c)), c);
+});

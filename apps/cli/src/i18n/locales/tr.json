@@ -45,7 +45,6 @@
   "cli.init.detected": "ℹ Yapay zekâ algılandı: {list} — {config} içinde yorum olarak önerildi; kullanmak için yorumdan çıkarın (bu projenin kodu o zaman onlara gönderilir)",
   "cli.init.noProvider": "yok, şunu çalıştırın: taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ Yalnızca OpenCode: modeli {config} içinde seçin (agents.*.model, sağlayıcı/model biçimi) — bağlı sağlayıcılar: {providers}",
-  "cli.init.needImplementer": "⚠ geliştirici ajanı için Claude Code veya OpenCode gerekir: çalıştırma başlatmak için Claude Code veya OpenCode kurun",
   "cli.init.claudeOnly": "ℹ Yalnızca Claude Code: gözden geçiren de Claude'dur (geliştiriciyle aynı model) — bir yapay zekâ algılandıysa bağımsız bir yargıç yorum olarak önerilir",
   "cli.init.next": "Sonraki adım: taskquoin doctor",
   "cli.gate.agent": "Ajan {id} ({runtime})",

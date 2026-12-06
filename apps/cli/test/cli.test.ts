@@ -443,7 +443,7 @@ test('init by installed tools: Claude only → a Claude-only config + detected A
   const codex = sandbox({ codex: 'codex-cli 0.157.1' } as never);
   git(codex.ws, 'init', '-q');
   const c = codex.tq('init');
-  assert.equal(c.status, 0, c.stderr); assert.match(c.stdout, /install Claude Code or OpenCode/);
+  assert.equal(c.status, 0, c.stderr); assert.match(c.stdout, /No AI assistant is ready: runs need Claude Code, or OpenCode signed in to ChatGPT\.\n {2}→ To install it: npm install -g @anthropic-ai\/claude-code@/);
 });
 
 test('connect opencode: missing → 1; a login stores a provider → listed without secret; --remove deletes it; other targets → usage 2', () => {
@@ -481,7 +481,8 @@ test('init with OpenCode only: an all-OpenCode config with verify.command and a 
   const y = readFileSync(join(ws, 'taskquoin.yaml'), 'utf8'); assert.match(y, /runtime: opencode/); assert.match(y, /command: npm test/);
   assert.match(r.stdout, /choose the model/);
   const none = sandbox({} as never); git(none.ws, 'init', '-q');
-  assert.match(none.tq('init').stdout, /install Claude Code or OpenCode/);
+  const bare = none.tq('init').stdout;
+  assert.match(bare, /⚠ No AI assistant is ready: runs need Claude Code, or OpenCode signed in to ChatGPT\.\n {2}→ To install it: npm install -g @anthropic-ai\/claude-code@\d+\.\d+\.\d+, then sign in: claude auth login\n/, 'a pipe: the exact commands');
 });
 
 test('doctor: OpenCode runtime and file sandbox lines; where the code goes, with the measured hosts; not connected → connect hint', () => {
@@ -933,7 +934,7 @@ test('run with a runtime that is not installed says so, and never sends the owne
   rmSync(join(root, 'bin', 'codex')); // Codex uninstalled after init
   const r = tq('run', 'Add a sum');
   assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.match(r.stderr, /runtime codex for agent planner is not installed/);
+  assert.match(r.stderr, /Codex is not installed: the Architect cannot plan\.\nTo install it: npm install -g @openai\/codex@\d+\.\d+\.\d+, then sign in: codex login/, 'no runtime id, no agent id; the next step');
   assert.doesNotMatch(r.stderr, /upgrade/); assert.doesNotMatch(r.stderr, /capability matrix measured for/);
 });
 

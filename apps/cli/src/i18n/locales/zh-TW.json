@@ -44,7 +44,6 @@
   "cli.init.detected": "ℹ 偵測到 AI：{list} — 已以註解形式寫入 {config}；取消註解即可使用（之後本專案的程式碼將會傳送給它們）",
   "cli.init.noProvider": "無，請執行：taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ 僅有 OpenCode：請在 {config} 中選擇模型（agents.*.model，格式為 provider/model）— 已連線的供應商：{providers}",
-  "cli.init.needImplementer": "⚠ 實作者需要 Claude Code 或 OpenCode：請安裝 Claude Code 或 OpenCode 以啟動執行",
   "cli.init.claudeOnly": "ℹ 僅有 Claude Code：審查者同樣是 Claude（與實作者使用相同模型）— 若偵測到 AI，會以註解形式建議一個獨立的評審",
   "cli.init.next": "下一步：taskquoin doctor",
   "cli.gate.agent": "代理程式 {id}（{runtime}）",

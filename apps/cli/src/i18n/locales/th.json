@@ -44,7 +44,6 @@
   "cli.init.detected": "ℹ ตรวจพบ AI: {list} — เสนอไว้เป็นคอมเมนต์ใน {config}; เอาคอมเมนต์ออกเพื่อใช้งาน (โค้ดของโปรเจกต์นี้จะถูกส่งไปยัง AI เหล่านั้น)",
   "cli.init.noProvider": "ไม่มี รัน: taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ มีเฉพาะ OpenCode: เลือกโมเดลใน {config} (agents.*.model, รูปแบบ provider/model) — โปรวายเดอร์ที่เชื่อมต่อ: {providers}",
-  "cli.init.needImplementer": "⚠ implementer ต้องใช้ Claude Code หรือ OpenCode: ติดตั้ง Claude Code หรือ OpenCode เพื่อเริ่มรัน",
   "cli.init.claudeOnly": "ℹ มีเฉพาะ Claude Code: ผู้รีวิวก็เป็น Claude เช่นกัน (โมเดลเดียวกับ implementer) — หากตรวจพบ AI จะเสนอผู้ตัดสินอิสระไว้เป็นคอมเมนต์",
   "cli.init.next": "ถัดไป: taskquoin doctor",
   "cli.gate.agent": "เอเจนต์ {id} ({runtime})",

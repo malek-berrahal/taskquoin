@@ -45,7 +45,6 @@
   "cli.init.detected": "ℹ AI gedetecteerd: {list} — voorgesteld als commentaar in {config}; haal de commentaartekens weg om ze te gebruiken (de code van dit project wordt dan naar hen verstuurd)",
   "cli.init.noProvider": "geen, voer uit: taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ Alleen OpenCode: kies het model in {config} (agents.*.model, formaat provider/model) — verbonden providers: {providers}",
-  "cli.init.needImplementer": "⚠ de implementeerder heeft Claude Code of OpenCode nodig: installeer Claude Code of OpenCode om runs te starten",
   "cli.init.claudeOnly": "ℹ Alleen Claude Code: de reviewer is ook Claude (zelfde model als de implementeerder) — een onafhankelijke beoordelaar wordt als commentaar voorgesteld als een AI is gedetecteerd",
   "cli.init.next": "Hierna: taskquoin doctor",
   "cli.gate.agent": "Agent {id} ({runtime})",

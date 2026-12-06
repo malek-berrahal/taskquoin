@@ -45,7 +45,6 @@
   "cli.init.detected": "ℹ IAs detectadas: {list} — propostas como comentários em {config}; descomente-as para usá-las (o código deste projeto será então enviado a elas)",
   "cli.init.noProvider": "nenhum, execute: taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ Somente OpenCode: escolha o modelo em {config} (agents.*.model, formato provedor/modelo) — provedores conectados: {providers}",
-  "cli.init.needImplementer": "⚠ o implementador precisa do Claude Code ou do OpenCode: instale o Claude Code ou o OpenCode para iniciar runs",
   "cli.init.claudeOnly": "ℹ Somente Claude Code: o revisor também é o Claude (mesmo modelo do implementador) — um juiz independente é proposto como comentário se uma IA tiver sido detectada",
   "cli.init.next": "Próximo passo: taskquoin doctor",
   "cli.gate.agent": "Agente {id} ({runtime})",

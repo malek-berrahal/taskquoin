@@ -48,7 +48,9 @@ export interface CliContext { cfg: TaskquoinConfig; h: HostReport; root: string;
   /** The terminal's facts (colour, charset, width); without them the timeline is plain, 80 columns, UTF-8. */
   caps?: Caps;
   /** Told of every event a run writes, as the run goes (the console). Without it each progress event is printed as one line. */
-  onEvent?: (event: Record<string, unknown>) => void }
+  onEvent?: (event: Record<string, unknown>) => void;
+  /** The next step when a tool is missing (main.ts: `taskquoin` in a terminal, else the install and sign-in commands). */
+  next?: (runtime: string) => string }
 
 const PLAIN: Caps = { interactive: false, cursor: false, colorDepth: 0, charset: 'utf8', theme: 'dark', motion: false, plain: true, columns: 80, rows: 24 };
 const capsOf = (c: CliContext): Caps => c.caps ?? PLAIN;
@@ -104,10 +106,10 @@ export const runtimeName = (rt: string): string => RUNTIME_NAME[rt] ?? n(rt);
  * A gate failure in plain words, with the one action that lifts it (doctor and the refusal of `run` say the same).
  * `kind` tells the caller which action it is. The engine's own message stays in `taskquoin doctor --details`.
  */
-export function plainFailure(o: { agent: string; runtime: string; runtimeFound: boolean; readOnly: boolean; hasShell: boolean; failure?: { capability: string; message: string } }):
+export function plainFailure(o: { agent: string; runtime: string; runtimeFound: boolean; readOnly: boolean; hasShell: boolean; failure?: { capability: string; message: string }; next?: string }):
   { kind: 'missing' | 'version' | 'accept' | 'configure' | 'other'; why: string; action?: string } {
   const rt = runtimeName(o.runtime);
-  if (!o.runtimeFound) return { kind: 'missing', why: t('plain.missing', { runtime: rt }), action: t('plain.missing.action', { runtime: rt }) };
+  if (!o.runtimeFound) return { kind: 'missing', why: t('plain.missing', { runtime: rt }), action: o.next ?? t('plain.missing.action', { runtime: rt }) };
   const f = o.failure;
   if (!f) return { kind: 'other', why: t('plain.other') };
   const v = /capability matrix measured for \S+ ([^,\s]+), installed (\S+)/.exec(f.message);
@@ -157,7 +159,7 @@ function gatesProblem(c: CliContext): Refusal | undefined {
     const g = c.gate(r);
     if (g.ok) continue;
     const a = c.cfg.agents[r];
-    if (a.runtime !== 'api' && !c.h.runtimes[a.runtime]) return { message: t('workflow.runtimeMissing', { runtime: a.runtime, agent: n(r) }) };
+    if (a.runtime !== 'api' && !c.h.runtimes[a.runtime]) return missingTool(c, r, a.runtime);
     const message = t('workflow.judgeCannotStart', { agent: n(r), reasons: g.failures.map(f => n(f.message)).join('; ') });
     if (g.failures.some(f => /capability matrix measured for/.test(f.message))) return { message, hint: t('workflow.hint.upgrade') };
     const unmeasured = g.failures.filter(f => /the mechanism is not measured/.test(f.message));
@@ -171,6 +173,14 @@ function gatesProblem(c: CliContext): Refusal | undefined {
     return { message: said, ...(action ? { hint: action } : {}) };
   }
   return undefined;
+}
+
+/** A tool that is not installed, in words: the tool and what the agent cannot do, then the next step (no runtime id, no agent id). */
+function missingTool(c: CliContext, agent: string, runtime: string): Refusal {
+  const tool = runtimeName(runtime);
+  const message = agent === 'planner' ? t('workflow.missing.planner', { tool }) : agent === 'implementer' ? t('workflow.missing.implementer', { tool })
+    : t('workflow.missing.reviewer', { tool, agent: agent === 'challenger' ? t('console.role.challenger') : agent === 'security' ? t('console.role.security') : n(agent) });
+  return { message, hint: c.next?.(runtime) ?? t('plain.missing.action', { runtime: tool }) };
 }
 
 /**

@@ -27,7 +27,13 @@ export interface ChoiceModel {
   initial: number;
   /** What Esc, Ctrl+C and the end of input answer; an option without effect. */
   cancel: number;
+  /** Lines drawn above the question (the first-run squad), for the highlighted option and the animation frame. */
+  above?(at: number, frame: number): string[];
+  /** How many animation frames `above` has (one every FRAME_MS where the caps allow motion); absent: it is static. */
+  frames?: number;
 }
+/** One animation frame, like the console's squad. */
+export const FRAME_MS = 280;
 export interface ChoiceState { at: number; done?: number }
 export type ChoiceKey = { name: 'up' | 'down' | 'enter' | 'cancel' | 'other' } | { name: 'digit'; n: number };
 
@@ -51,10 +57,10 @@ export function choiceKey(m: ChoiceModel, s: ChoiceState, key: ChoiceKey, alone:
   }
 }
 
-/** The question, the options and the help line; every line fits `caps.columns`. */
-export function renderChoice(m: ChoiceModel, s: ChoiceState, caps: Caps): string[] {
+/** What `above` draws, the question, the options and the help line; every line fits `caps.columns`. */
+export function renderChoice(m: ChoiceModel, s: ChoiceState, caps: Caps, frame = 0): string[] {
   const cols = Math.max(8, caps.columns), more = ellipsis(caps), utf8 = caps.charset === 'utf8';
-  const lines = [`  ${bold(cut(m.question, cols - 2, more), caps)}`];
+  const lines = [...(m.above?.(s.at, frame) ?? []), `  ${bold(cut(m.question, cols - 2, more), caps)}`];
   m.options.forEach((label, i) => {
     const on = i === s.at;
     const lead = `  ${on ? mark('cursor', caps) : ' '} ${i + 1}. `;
@@ -101,4 +107,10 @@ export function choiceAnswer(m: ChoiceModel, typed: string | undefined): number 
 export function drawChoice(lines: readonly string[], previous: number): string {
   const back = previous > 0 ? `\x1b[${previous}A\x1b[1G\x1b[J` : '';
   return back + lines.map((l) => l + '\n').join('');
+}
+/** The same move for a new frame of lines already drawn: only from the first line that changed (nothing when none did). */
+export function redrawChoice(prev: readonly string[], next: readonly string[]): string {
+  if (prev.length !== next.length) return drawChoice(next, prev.length);
+  const i = next.findIndex((l, k) => l !== prev[k]);
+  return i < 0 ? '' : `\x1b[${prev.length - i}A\x1b[1G` + next.slice(i).map((l) => l + '\x1b[K\n').join('');
 }

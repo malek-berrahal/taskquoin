@@ -45,7 +45,6 @@
   "cli.init.detected": "ℹ هوش مصنوعی شناسایی شد: {list} — به‌صورت توضیح در {config} پیشنهاد شده؛ برای استفاده از آن‌ها توضیح را بردارید (کد این پروژه در آن صورت به آن‌ها ارسال می‌شود)",
   "cli.init.noProvider": "هیچ، اجرا کنید: taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ فقط OpenCode: مدل را در {config} انتخاب کنید (agents.*.model، قالب ارائه‌دهنده/مدل) — ارائه‌دهندگان متصل: {providers}",
-  "cli.init.needImplementer": "⚠ توسعه‌دهنده به Claude Code یا OpenCode نیاز دارد: برای شروع اجراها Claude Code یا OpenCode را نصب کنید",
   "cli.init.claudeOnly": "ℹ فقط Claude Code: بازبین نیز Claude است (همان مدل توسعه‌دهنده) — در صورت شناسایی یک هوش مصنوعی، یک داور مستقل به‌صورت توضیح پیشنهاد می‌شود",
   "cli.init.next": "بعدی: taskquoin doctor",
   "cli.gate.agent": "عامل {id} ({runtime})",

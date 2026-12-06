@@ -30,8 +30,10 @@ installed globally and nothing outside the Taskquoin folder and one user-level l
 ### Agent runtimes
 
 Taskquoin does not contain an AI model. It drives the tools you already have and certifies each one on your machine
-(see [`doctor`](#check-the-installation-with-doctor)). You need a way to plan and implement, and ideally a different
-one to critique and review:
+(see [`doctor`](#check-the-installation-with-doctor)). You need an account with an AI: a Claude subscription (Pro or
+Max) or an Anthropic key, or a ChatGPT subscription (Plus or Pro). The tools themselves can be installed for you: on
+the [first launch](#first-launch), `taskquoin` installs Claude Code, or OpenCode and Codex, after you choose
+**Install**. What each tool does:
 
 - **Claude Code**, signed in (`claude auth login`): the default planner and implementer. Claude agents need version
   2.1.327; any other version is refused until it is measured ([ADR](../adr/0008-evidence-is-bound-to-a-mechanism.md)).
@@ -96,14 +98,85 @@ commit and workflow run that built it (see `SECURITY.md`, "Verifying a release")
 
 ## First launch
 
-Open a terminal and type:
+Go to your project (a git repository) and type:
 
 ```shell
+$ cd ~/my-project
 $ taskquoin
 ```
 
-In a terminal with no arguments, Taskquoin opens its interactive [console](console.md). On the very first launch from a
-source checkout it also prints that the shortcut was installed:
+If no AI assistant can run on this machine yet, Taskquoin first asks which one you use. Archi, Bino and Pipo wait
+above the question (pixel figurines in a large terminal with colours, text faces otherwise):
+
+![The first run: which AI assistant?](../assets/screens/en/first-run.svg)
+
+```text
+  Which AI assistant do you want to use?
+  ▸ 1. Claude            Claude subscription or Anthropic key…
+    2. ChatGPT / Codex   ChatGPT subscription…
+    3. GitHub Copilot    coming soon
+    4. OpenCode, another provider  coming soon
+    5. Another AI (API key: Mistral, Gemini, DeepSeek, OpenRouter, Ollama…)  coming soon
+    6. I don't know
+    7. Later
+  ↑↓ choose · Enter confirm · Esc: Later
+```
+
+Claude runs the three agents with Claude Code. ChatGPT / Codex runs the planner and the implementer with OpenCode
+signed in to ChatGPT, and the reviewer with Codex. The « coming soon » choices are not available yet: their network
+connections are not verified. **I don't know** says which accounts work. Then, step by step:
+
+1. **Install.** Taskquoin shows what it installs, the exact command with the version it tested, and where it runs,
+   then asks. **Later** is selected first: move to **Install** and press Enter.
+
+   ```text
+   Install Claude Code (version tested by Taskquoin: 2.1.327)
+     npm install -g @anthropic-ai/claude-code@2.1.327
+     run in your home folder, not in the project
+     Install Claude Code?
+       1. Install
+     ▸ 2. Later
+   ```
+
+   ChatGPT / Codex installs OpenCode (`npm install -g opencode-ai@1.19.5`), then Codex
+   (`npm install -g @openai/codex@0.157.1`), each after its own question. If npm fails, its last lines are shown with
+   the fix, for example when npm may not write to its global folder.
+2. **Sign in.** The tool's own sign-in opens in the same terminal: `claude auth login` for Claude; for ChatGPT,
+   OpenCode's ChatGPT sign-in (Taskquoin's own OpenCode connection), then `codex login`. Taskquoin never reads or prints
+   a token. To do it later: `claude auth login`, or `taskquoin connect opencode` and `codex login`.
+3. **The project.** `taskquoin.yaml` is written for your choice, then come the usual questions (try the tests, save
+   the file in git), see [Your first governed run](first-run.md).
+4. **The check.** Every agent is checked now. When the sandbox is missing, Taskquoin shows the command to type in
+   another terminal (it never uses `sudo` itself), then checks again when you press Enter:
+
+   ```text
+   ✖ Tester: the sandbox that keeps the agents inside your project is not installed.
+     Run this command in another terminal (Taskquoin never uses sudo):
+     sudo apt install -y bubblewrap socat
+   ```
+
+When everything is ready:
+
+```text
+✔ 3 agents ready
+✔ All set. Type what you want to do, for example: add a hello function
+```
+
+and the interactive [console](console.md) opens. **Later** (or Esc) at any question stops the setup; type `taskquoin`
+again to go on. Once `taskquoin.yaml` is written, the console opens anyway and asks `No AI assistant is ready. Set one
+up now?` before your first request, never `Start this run?` while none is ready. `taskquoin init` in a
+terminal asks the same questions before it writes `taskquoin.yaml`.
+
+In a script, a pipe, with `--yes` or in CI nothing is asked: `taskquoin init` and `taskquoin doctor` print the exact
+commands instead:
+
+```text
+⚠ No AI assistant is ready: runs need Claude Code, or OpenCode signed in to ChatGPT.
+  → To install it: npm install -g @anthropic-ai/claude-code@2.1.327, then sign in: claude auth login
+```
+
+When an AI assistant is ready, `taskquoin` with no arguments opens the console directly. On the very first launch from
+a source checkout it also prints that the shortcut was installed:
 
 ```text
 ✔ shortcut installed: type taskquoin (link ~/.local/bin/taskquoin). Remove with: taskquoin setup --remove
@@ -144,7 +217,7 @@ Typical causes of a cross, and the fix:
 
 | What `doctor` says | Fix |
 |---|---|
-| `Runtime claude: ✖ not found on PATH` (or codex, opencode) | Install and sign in to that tool, or remove the agent that uses it from `taskquoin.yaml` |
+| `Claude Code is not installed (or not on your PATH).` (or Codex, OpenCode) | In a terminal, type `taskquoin`: it installs the tool and opens its sign-in. Otherwise doctor prints the install and sign-in commands. Or remove the agent that uses it from `taskquoin.yaml` |
 | The runtime version differs from the measured one | Taskquoin fails closed on an unmeasured version; install the measured version |
 | `Bash sandbox (bubblewrap + socat)` is not a check mark | `sudo apt install -y bubblewrap socat` |
 | `connector.write` "not measured (inferred)" on Codex | An owner decision, see [`accept-risk`](first-run.md#accept-a-risk-you-understand) |

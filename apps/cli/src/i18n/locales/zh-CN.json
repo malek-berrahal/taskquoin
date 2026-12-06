@@ -44,7 +44,6 @@
   "cli.init.detected": "ℹ 检测到 AI：{list} — 已作为注释写入 {config}；取消注释即可使用（此后本项目的代码将发送给它们）",
   "cli.init.noProvider": "无，请运行：taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ 仅有 OpenCode：请在 {config} 中选择模型（agents.*.model，格式为 provider/model）— 已连接的提供方：{providers}",
-  "cli.init.needImplementer": "⚠ 实现者需要 Claude Code 或 OpenCode：请安装 Claude Code 或 OpenCode 以启动运行",
   "cli.init.claudeOnly": "ℹ 仅有 Claude Code：评审者同样是 Claude（与实现者使用相同模型）— 若检测到 AI，则会以注释形式建议一个独立的评判者",
   "cli.init.next": "下一步：taskquoin doctor",
   "cli.gate.agent": "智能体 {id}（{runtime}）",

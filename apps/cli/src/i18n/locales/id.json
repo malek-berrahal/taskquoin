@@ -44,7 +44,6 @@
   "cli.init.detected": "ℹ AI terdeteksi: {list} — diusulkan sebagai komentar di {config}; hapus tanda komentar untuk memakainya (kode proyek ini kemudian akan dikirim ke sana)",
   "cli.init.noProvider": "tidak ada, jalankan: taskquoin connect opencode",
   "cli.init.opencodeOnly": "ℹ Hanya OpenCode: pilih model di {config} (agents.*.model, format provider/model) — provider terhubung: {providers}",
-  "cli.init.needImplementer": "⚠ implementer membutuhkan Claude Code atau OpenCode: pasang Claude Code atau OpenCode untuk memulai run",
   "cli.init.claudeOnly": "ℹ Hanya Claude Code: reviewer juga Claude (model yang sama dengan implementer) — juri independen diusulkan sebagai komentar jika ada AI yang terdeteksi",
   "cli.init.next": "Berikutnya: taskquoin doctor",
   "cli.gate.agent": "Agen {id} ({runtime})",
