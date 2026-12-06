@@ -12,7 +12,7 @@
  */
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -241,4 +241,31 @@ test('Ctrl+C cancels console installation and returns to the prompt', { skip, ti
   await key(p, '/quit\r');
   assert.equal((await p.finish(10_000)).code, 0);
   assert.doesNotMatch(text(p), /typed-during-install|Ctrl\+C is ignored here/);
+});
+
+test('init keeps the config and manifest written while first-run setup waits for sign-in', { skip, timeout: 40_000 }, async () => {
+  const m = machine({ config: false });
+  const p = await open(m, 'init');
+  await see(p, /Which AI assistant do you want to use\?/);
+  await key(p, '\r');
+  await see(p, /Install Claude Code\?/);
+  await key(p, DOWN);
+  await key(p, '\r');
+  await see(p, /Sign in now\?/);
+
+  const other = m.demo.tq(['init']);
+  assert.equal(other.code, 0, other.out);
+  const stores = join(m.demo.root, 'state', 'taskquoin', 'repos');
+  const manifest = join(stores, readdirSync(stores)[0]!, 'manifest.json');
+  const before = readFileSync(manifest, 'utf8');
+  const config = join(m.demo.repo, 'taskquoin.yaml');
+  const yaml = readFileSync(config, 'utf8');
+  await key(p, ESC);
+  await see(p, /is already there|EEXIST/);
+  assert.match(text(p), /taskquoin\.yaml is already there: kept/);
+  await see(p, /^Check$/m);
+  if (!sandbox) { await see(p, /Is it done\?/); await key(p, ESC); }
+  assert.equal((await p.finish(10_000)).code, 0);
+  assert.equal(readFileSync(config, 'utf8'), yaml);
+  assert.equal(readFileSync(manifest, 'utf8'), before);
 });

@@ -168,18 +168,27 @@ async function cmdInit(yes = false, o: { next?: boolean; surface?: 'console' | '
 }
 
 /** taskquoin.yaml for these tools (default: the ones installed), then the onboarding. */
-async function writeInit(h: HostReport, root: string, yes: boolean, tools = { claude: !!h.runtimes.claude, codex: !!h.runtimes.codex, opencode: !!h.runtimes.opencode }): Promise<void> {
+async function writeInit(h: HostReport, root: string, yes: boolean, tools = { claude: !!h.runtimes.claude, codex: !!h.runtimes.codex, opencode: !!h.runtimes.opencode }): Promise<void | false> {
   const p = join(root, CONFIG);
   const stack = detectStack(root);
   const cfg0 = defaultConfig(stack, tools);
   // Detection is LOCAL only: which key variables exist (their values are never read into the file), and a local Ollama.
   const detected = { env: KNOWN_KEY_VARS.filter(n => !!process.env[n]), ollamaModels: (await probeOllama()) ?? [] };
   const text = renderConfig(cfg0, detected);
-  // Transactional (Codex R3): validate the store and record ownership BEFORE creating the file; roll back on failure.
+  const kept = () => { out(t('cli.init.exists', { config: CONFIG })); return false as const; };
+  if (existsSync(p)) return kept();
+
+  // Validate the store before writing. The exclusive config write decides which init owns the manifest.
   const store = repoStore(root);
+  try { writeFileSync(p, text, { flag: 'wx' }); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === 'EEXIST') return kept(); throw e; }
   const mf = join(store.root, 'manifest.json');
-  writeFileSync(mf, JSON.stringify({ version: 1, createdAt: new Date().toISOString(), files: [{ path: CONFIG, sha256: sha(text) }] }, null, 2), { mode: 0o600 });
-  try { writeFileSync(p, text, { flag: 'wx' }); } catch (e) { rmSync(mf, { force: true }); throw e; }
+  try {
+    writeFileSync(mf, JSON.stringify({ version: 1, createdAt: new Date().toISOString(), files: [{ path: CONFIG, sha256: sha(text) }] }, null, 2), { mode: 0o600 });
+  } catch (e) {
+    if (existsSync(p) && readFileSync(p, 'utf8') === text) rmSync(p);
+    throw e;
+  }
   out(t('cli.init.created', { config: CONFIG, stack, agents: Object.entries(cfg0.agents).map(([id, a]) => `${nz(id)} (${a.runtime})`).join(', ') }));
   out(t('cli.init.store', { path: nz(store.root) }));
   if (detected.env.length || detected.ollamaModels.length) out(t('cli.init.detected', { list: [...detected.env, ...(detected.ollamaModels.length ? [t('cli.init.ollama', { models: detected.ollamaModels.map(nz).join(', ') })] : [])].join(', '), config: CONFIG }));
