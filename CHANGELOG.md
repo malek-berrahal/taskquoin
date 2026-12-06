@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Vercel's `cli-ux` skill for this repository's own development** (`.claude/skills/cli-ux`, Apache-2.0, `vercel/vercel@84878e5`): general rules for CLI errors, prompts and consent, modes, output streams and exit codes. Body and references word for word, the description adapted (the Vercel-specific parts do not apply; `tui-design-expert` wins). Pinned by hash in a test. Not shipped in the npm package.
 - Open an agent from the current run with `/agent <n|name>` when the console is ready for input.
 - Open the plan or latest diff in the console with `/plan` or `/diff`, or from the CLI with
   `taskquoin view [<run>] [plan|diff]`. Supporting review documents are available in the viewer.
