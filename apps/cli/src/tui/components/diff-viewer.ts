@@ -15,6 +15,7 @@ import { bold, brandDots, ellipsis, glyph, lineBg, mark, paint } from '../tokens
 import { clip, cut, expandTabs, pad } from '../text.ts';
 import { renderFooter } from './status-bar.ts';
 import { panel } from './panel.ts';
+import { barKeys } from '../keymap.ts';
 
 export interface DocLine { kind: 'hunk' | 'add' | 'del' | 'ctx' | 'meta' | 'text'; old?: number; new?: number; text: string }
 export interface Doc { name: string; added: number; removed: number; lines: DocLine[]; marked: number; binary?: true }
@@ -430,10 +431,7 @@ function header(v: ViewerState, caps: Caps): string {
 
 function footer(v: ViewerState, caps: Caps): string {
   const s = v.search;
-  const keys: [string, string][] = [
-    ['j k', t('dashboard.viewer.key.scroll')], ['n N', s ? t('dashboard.viewer.key.match') : t('dashboard.viewer.key.file')],
-    ['/', t('dashboard.viewer.key.search')], ['w', t('dashboard.viewer.key.wrap')], ['p', t('dashboard.viewer.key.approval')], ['q', t('dashboard.viewer.key.back')],
-  ];
+  const keys = barKeys('viewer', caps, s ? 'searching' : 'reading');
   let right = '';
   if (v.notice) right = tx(v.notice, caps);
   else if (s) {

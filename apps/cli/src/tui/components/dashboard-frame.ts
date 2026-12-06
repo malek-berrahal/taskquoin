@@ -22,10 +22,11 @@ import { renderHelp } from './help-panel.ts';
 import { renderViewer, type ViewerState } from './diff-viewer.ts';
 import { renderFooter, renderTopBar, runState, statusWord, type RunStatusView } from './status-bar.ts';
 import { renderTimeline } from './timeline.ts';
+import { barKeys } from '../keymap.ts';
 
 export type Focus = 'pipeline' | 'approvals' | 'runs' | 'agents' | 'events';
 /** The approval center on screen: the form draws itself (dashboard-approve.ts) within the rows it is given. */
-export interface CenterScreen { render(caps: Caps, height: number): string[] }
+export interface CenterScreen { render(caps: Caps, height: number): string[]; /** `form` while a field is typed, `stale`, else `closed` (what its key bar names). */ state?: () => 'form' | 'stale' | 'closed' }
 /**
  * `approveHere`: this dashboard can approve (the approval center, `p`); else the Approvals panel names /approve and
  * taskquoin approve. `quit`: the question asked when quitting while a `taskquoin approve` process still runs.
@@ -42,10 +43,6 @@ export function layoutMode(caps: Caps): Mode {
 }
 
 const NBSP = ' ';
-const FOOTER_KEYS = (): [string, string][] => [
-  ['r', t('dashboard.frame.key.runs')], ['a', t('dashboard.frame.key.agents')], ['d', t('dashboard.frame.key.diff')], ['l', t('dashboard.frame.key.log')],
-  ['v', t('dashboard.frame.key.verify')], ['p', t('dashboard.frame.key.approvals')], ['s', t('dashboard.frame.key.squad')], ['?', t('dashboard.frame.key.help')], ['q', t('dashboard.frame.key.quit')],
-];
 const TITLE: Record<Focus, () => string> = {
   pipeline: () => t('dashboard.frame.pipeline'), approvals: () => t('dashboard.frame.approvals'), runs: () => t('dashboard.frame.runs'),
   agents: () => t('dashboard.frame.agents'), events: () => t('dashboard.frame.events'),
@@ -180,7 +177,7 @@ function body(kind: Focus, m: DashboardModel, ui: UiState, width: number, height
 // ---- frame --------------------------------------------------------------------------------------------------------
 
 function footer(m: DashboardModel, ui: UiState, caps: Caps, keysOnly: boolean): string {
-  const keys = FOOTER_KEYS();
+  const keys = barKeys(ui.squad ? 'squad' : 'main', caps);
   if (m.readError !== undefined) return renderFooter(keys, `${glyph('failed', caps)} ${t('dashboard.frame.readFailed', { time: clock(m.lastChange) })}`, caps, 'red');
   if (ui.notice) return renderFooter(keys, n(ui.notice), caps);
   if (keysOnly) return renderFooter(keys, '', caps);
@@ -280,7 +277,7 @@ function tooSmall(caps: Caps): string[] {
 }
 
 function overlay(frame: string[], ui: UiState, caps: Caps): string[] {
-  return boxOver(frame, renderHelp(ui.screen, caps.columns, caps, ui.approveHere === true), caps);
+  return boxOver(frame, renderHelp(ui.screen === 'viewer' ? 'viewer' : ui.squad ? 'squad' : 'main', caps.columns, caps, ui.approveHere === true), caps);
 }
 
 /** The quit question while `taskquoin approve` still runs: it continues, quitting does not stop it, q quits, Esc stays. */
@@ -310,8 +307,10 @@ export function renderDashboard(m: DashboardModel, ui: UiState, caps: Caps, now:
     if (ui.screen === 'viewer' && ui.viewer) lines = renderViewer(ui.viewer, caps, caps.rows);
     else if (ui.screen === 'center' && ui.center) {
       // the run's top bar, then the centre: the keyboard belongs to the form (no help overlay there)
+      // the last row is the centre's key bar: its keys in its state, and the reminder that none approves on its own
       const top = topBar(m, caps);
-      lines = mode === 'narrow' ? [top, ...ui.center.render(caps, caps.rows - 1)] : [top, '', ...ui.center.render(caps, caps.rows - 2)];
+      const bar = renderFooter(barKeys('center', caps, ui.center.state?.() ?? 'form'), t('dashboard.help.hash'), caps);
+      lines = mode === 'narrow' ? [top, ...ui.center.render(caps, caps.rows - 2), bar] : [top, '', ...ui.center.render(caps, caps.rows - 3), bar];
     }
     if (ui.help && ui.screen !== 'center') lines = overlay(lines, ui, caps);
     if (ui.quit) lines = boxOver(lines, quitBox(ui.quit, caps), caps);

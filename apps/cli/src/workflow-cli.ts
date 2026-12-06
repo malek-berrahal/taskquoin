@@ -21,8 +21,8 @@ import { OpenCodeExecutor, userOpenCodeDirs } from '@taskquoin/runtime-opencode'
 import { ClaudeMemMemory } from '@taskquoin/memory-claude-mem';
 import type { GitWorkspace } from '@taskquoin/git';
 import { defaultMaskDirs, dependencyDigests, fingerprintEntries, runSandboxedTool, scanWorkspace } from '@taskquoin/local-tool';
-import { currentLanguage, english, t } from './i18n/index.ts';
-import { displayWidth, padEndDisplay } from './i18n/width.ts';
+import { currentLanguage, english, t, tn } from './i18n/index.ts';
+import { alignColumns, displayWidth, padEndDisplay } from './i18n/width.ts';
 import { LANGUAGES } from './i18n/languages.ts';
 import { jsonOut, n, nBlock, nCut, nLog } from './tui/neutral.ts';
 import type { Caps } from './tui/caps.ts';
@@ -54,6 +54,59 @@ export const configDigest = (root: string) => 'sha256:' + createHash('sha256').u
 
 /** A refusal and, when there is one, the command that lifts it. */
 interface Refusal { message: string; hint?: string }
+
+/** Editor and OS files that `taskquoin init` keeps out of runs (local git exclude; the project's .gitignore is untouched). */
+export const EDITOR_EXCLUDES = ['.idea/', '*.iml', '.vscode/', '.history/', '.cursor/', '.zed/', '.fleet/', '.settings/', '.project', '.classpath', 'nbproject/',
+  '*.sublime-project', '*.sublime-workspace', '*.swp', '*.swo', '*~', '.#*', '.DS_Store', 'Thumbs.db', 'desktop.ini'];
+const editorPattern = (pattern: string): RegExp => new RegExp('^' + pattern.replace(/\/$/, '').replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*') + '$');
+const EDITOR_RE = EDITOR_EXCLUDES.map(editorPattern);
+/** An editor or OS file: one of its path segments is in the list `init` excludes. */
+export const isEditorPath = (path: string): boolean => path.split('/').filter(Boolean).some(seg => EDITOR_RE.some(re => re.test(seg)));
+
+const DIRTY_SHOWN = 10;
+/**
+ * Why a run does not start on a tree that is not clean, in plain words: how many items, each named with what to do
+ * about it (an editor folder and taskquoin.yaml are `taskquoin init`'s job; the rest is the user's own work), then
+ * the ONE command to type. Paths come from the working tree: neutralised, and never more than ten of them.
+ */
+export function dirtyTreeReport(paths: readonly { code: string; path: string }[]): string[] {
+  const kind = (p: string) => (p === 'taskquoin.yaml' ? 'config' : isEditorPath(p) ? 'editor' : 'other') as 'config' | 'editor' | 'other';
+  const rows = paths.slice(0, DIRTY_SHOWN).map(p => [`  ${p.code.replace(/ /g, '\u00b7')} ${n(p.path)}`, t(`workflow.dirty.${kind(p.path)}`)] as const);
+  const lines = [tn('workflow.dirty.head', paths.length), ...alignColumns(rows)];
+  if (paths.length > DIRTY_SHOWN) lines.push('  ' + t('workflow.dirty.more', { n: paths.length - DIRTY_SHOWN }));
+  const kinds = new Set(paths.map(p => kind(p.path)));
+  lines.push(t(kinds.has('other') ? (kinds.size > 1 ? 'workflow.dirty.doBoth' : 'workflow.dirty.doCommit') : 'workflow.dirty.doInit'));
+  return lines;
+}
+
+/** The words a novice reads for a capability rule; undefined: the capability's own name is shown. */
+const RULE_WORDS: Record<string, () => string> = { 'connector.write': () => t('plain.rule.connectorWrite') };
+const RUNTIME_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', api: 'API' };
+/** The product name of a runtime id (`claude` is Claude Code). */
+export const runtimeName = (rt: string): string => RUNTIME_NAME[rt] ?? n(rt);
+
+/**
+ * A gate failure in plain words, with the one action that lifts it (doctor and the refusal of `run` say the same).
+ * `kind` tells the caller which action it is. The engine's own message stays in `taskquoin doctor --details`.
+ */
+export function plainFailure(o: { agent: string; runtime: string; runtimeFound: boolean; readOnly: boolean; hasShell: boolean; failure?: { capability: string; message: string } }):
+  { kind: 'missing' | 'version' | 'accept' | 'configure' | 'other'; why: string; action?: string } {
+  const rt = runtimeName(o.runtime);
+  if (!o.runtimeFound) return { kind: 'missing', why: t('plain.missing', { runtime: rt }), action: t('plain.missing.action', { runtime: rt }) };
+  const f = o.failure;
+  if (!f) return { kind: 'other', why: t('plain.other') };
+  const v = /capability matrix measured for \S+ ([^,\s]+), installed (\S+)/.exec(f.message);
+  if (v) return { kind: 'version', why: t('plain.version', { runtime: rt, measured: n(v[1]!), installed: n(v[2]!) }), action: t('plain.version.action') };
+  if (/unmet precondition\(s\): .*(bash-sandbox|file-sandbox)/.test(f.message)) return { kind: 'other', why: t('plain.sandbox'), action: t('plain.sandbox.action') };
+  if (/the mechanism is not measured/.test(f.message)) {
+    const rule = RULE_WORDS[f.capability]?.() ?? n(f.capability);
+    const why = t('plain.unmeasured', { rule, runtime: rt });
+    if (o.readOnly) return { kind: 'accept', why, action: t('plain.unmeasured.action') };
+    if (!o.hasShell) return { kind: 'configure', why, action: t('workflow.hint.configure', { agent: n(o.agent), config: 'taskquoin.yaml' }) };
+    return { kind: 'other', why };
+  }
+  return { kind: 'other', why: n(f.message) };
+}
 
 function preflight(c: CliContext): Refusal | undefined {
   const wf = workflowOf(c.cfg);
@@ -92,11 +145,15 @@ function gatesProblem(c: CliContext): Refusal | undefined {
     if (a.runtime !== 'api' && !c.h.runtimes[a.runtime]) return { message: t('workflow.runtimeMissing', { runtime: a.runtime, agent: n(r) }) };
     const message = t('workflow.judgeCannotStart', { agent: n(r), reasons: g.failures.map(f => n(f.message)).join('; ') });
     if (g.failures.some(f => /capability matrix measured for/.test(f.message))) return { message, hint: t('workflow.hint.upgrade') };
-    const unmeasured = [...new Set(g.failures.filter(f => /the mechanism is not measured/.test(f.message)).map(f => f.capability))];
+    const unmeasured = g.failures.filter(f => /the mechanism is not measured/.test(f.message));
     if (!unmeasured.length) return { message };
-    if (readOnly.has(r)) return { message, hint: unmeasured.map(cap => t('workflow.hint.acceptRisk', { agent: n(r), capability: n(cap) })).join('\n') };
-    if (a.runtime !== 'opencode' && !(a.capabilities['shell.run']?.length)) return { message, hint: t('workflow.hint.configure', { agent: n(r), config: 'taskquoin.yaml' }) };
-    return { message };
+    // In plain words: the rule, what the tool claims, and the one command (guided in a terminal). The engine's
+    // sentence (class, ADR) stays in `taskquoin doctor --details`.
+    const hasShell = !!(a.capabilities['shell.run']?.length);
+    const plain = unmeasured.map(f => plainFailure({ agent: r, runtime: a.runtime, runtimeFound: true, readOnly: readOnly.has(r), hasShell: hasShell || a.runtime === 'opencode', failure: f }));
+    const said = t('workflow.blocked', { agent: n(r), reasons: [...new Set(plain.map(p => p.why))].join(' ') });
+    const action = plain.find(p => p.action)?.action;
+    return { message: said, ...(action ? { hint: action } : {}) };
   }
   return undefined;
 }
@@ -346,7 +403,9 @@ const LINK_PROBE = 'cd "$1" && find . -path ./.git -prune -o -type l -print0 > /
 /** The CLI word for an approval node (`taskquoin approve <run> <plan|commit>`). */
 const gateWord = (node: string) => (node === GATE.plan ? 'plan' : 'commit');
 
-function report(c: CliContext, s: RunState) {
+/** The run as text. The fingerprint to copy is the LAST line: with `tail: false` those lines are returned for the caller to print after its own. */
+function report(c: CliContext, s: RunState, o: { tail?: boolean } = {}): string[] {
+  const tail: string[] = [];
   c.out(t('workflow.report.head', { run: n(s.runId), status: n(s.status), node: n(s.current), attempt: s.attempts, branch: n(s.branch ?? '') }));
   if (s.reason) c.out(`  ${n(s.reason)}`);
   // The steps of the real state machine (never a progress bar), from the stored state and its event log.
@@ -363,14 +422,22 @@ function report(c: CliContext, s: RunState) {
     const att = s.attempts;
     const ignored = (s.artifacts[`ignored-${att}`] ? t('workflow.report.ignoredNote', { n: att }) : '') + (s.artifacts[`signals-${att}`] ? `, signals-${att}` : ''); // i18n-ok: artifact id
     const what = gate === 'plan' ? t('workflow.report.planArtifacts') : t('workflow.report.diffArtifacts', { n: att, ignored });
-    // In the console the commands to type are the console's own (/show, /approve: it asks the name and the hash).
+    // The SHORT commands: in the console /show and /approve; on the command line `taskquoin show plan` and
+    // `taskquoin approve`, which find the waiting run themselves (the run id is added only when another run would be found).
     const inConsole = !!c.onEvent;
-    c.out(`  ${labels[0]}${inConsole ? `/show ${what}` : `taskquoin show ${n(s.runId)} ${what}`}`); // i18n-ok: command line to type
-    c.out(`  ${labels[1]}${inConsole ? `/approve ${gate}` : t('workflow.report.approveCmd', { run: n(s.runId), gate, hash: p.binding.slice(0, 12) })}`); // i18n-ok: command to type
+    const found = inConsole ? s.runId : resolveRun(c, undefined, undefined, true)[0];
+    const run = found === s.runId ? '' : ` ${n(s.runId)}`;
+    c.out(`  ${labels[0]}${inConsole ? `/show ${what}` : `taskquoin show${run} ${what}`}`); // i18n-ok: command line to type
+    c.out(`  ${labels[1]}${inConsole ? '/approve' : `taskquoin approve${run}`}`); // i18n-ok: command to type
     c.out(`  ${' '.repeat(width)}${gate === 'plan' ? t('workflow.report.bindingPlan', { hash: p.binding }) : t('workflow.report.bindingTree', { hash: p.binding })}`);
+    // The fingerprint alone on the last line, no indent, no punctuation: a double click selects it, to paste at the prompt.
+    tail.push(`  ${t(gate === 'plan' ? 'workflow.report.fingerprintPlan' : 'workflow.report.fingerprintTree')}`, n(p.binding.slice(0, 12)));
   }
   if (s.status === 'interrupted') c.out(`  ${labels[2]}${c.onEvent ? '/resume' : `taskquoin resume ${n(s.runId)}`}`); // i18n-ok: command line to type
   if (s.status === 'completed') c.out(t('workflow.report.committed', { commit: n(s.commit ?? ''), branch: n(s.branch ?? '') }));
+  if (o.tail === false) return tail;
+  for (const l of tail) c.out(l);
+  return [];
 }
 const exitFor = (s: RunState) => (s.status === 'completed' || s.status === 'waiting-approval' ? 0 : 1);
 
@@ -390,7 +457,12 @@ export const requestFrom = (positionals: string[]): string | undefined => (posit
 export async function cmdRun(c: CliContext, git: GitWorkspace, request: string | undefined, onStart?: (runId: string) => void): Promise<number> {
   if (!request?.trim()) { c.err(t('workflow.usage.run')); return 2; }
   // The free local check first (no agent called, nothing created), then the gates of every agent.
-  if (!(await git.isClean())) { c.err(t('workflow.cmdError', { command: 'run', message: t('workflow.dirtyTree') })); return 1; }
+  if (!(await git.isClean())) {
+    let paths: { code: string; path: string }[] = []; try { paths = await git.dirtyPaths(); } catch { /* the short message below */ }
+    const lines = paths.length ? dirtyTreeReport(paths) : [t('workflow.dirtyTree')];
+    c.err(t('workflow.cmdError', { command: 'run', message: lines[0]! })); for (const l of lines.slice(1)) c.err(l);
+    return 1;
+  }
   const pf = preflight(c);
   if (pf) { c.err(t('workflow.cmdError', { command: 'run', message: pf.message })); if (pf.hint) c.err(pf.hint); return 1; }
   const runId = `run-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${randomBytes(3).toString('hex')}`;
@@ -399,6 +471,9 @@ export async function cmdRun(c: CliContext, git: GitWorkspace, request: string |
   const proseLanguage = proseLanguageFor(currentLanguage());
   const s0: RunState = { ...newRun(runId, request), branch, base, configDigest: configDigest(c.root), ...(proseLanguage ? { proseLanguage } : {}) };
   onStart?.(runId);
+  // At a terminal the command says at once that the run started and where to watch it; then one line per event.
+  // (The console draws its own live view; a pipe gets the event lines alone, as before.)
+  if (!c.onEvent && c.caps?.interactive) { c.out(t('workflow.run.started', { run: n(runId.slice(-6)), branch: n(branch) })); c.out(`  ${t('workflow.run.follow')}`); }
   const s = await withRunLock(c, runId, () => advance(s0, deps(c, s0, git)));
   report(c, s);
   return exitFor(s);
@@ -416,9 +491,15 @@ export async function cmdApprove(c: CliContext, git: GitWorkspace, runId: string
   // In a terminal the gate and the hash can be left out: the waiting gate is shown and its 12 characters retyped.
   const s0 = runId ? loadRunState<RunState>(c.store, runId) : undefined; const p0 = s0 ? pendingApproval(s0) : undefined;
   if (p0 && !gate) gate = gateWord(p0.node);
+  // A missing name is asked for (a terminal), before the hash: the last thing typed before approving is the hash.
+  if (p0 && ask && !as?.trim() && (gate === 'plan' || gate === 'commit')) {
+    as = (await ask(t('workflow.approve.askName'))).trim();
+    if (!as) { c.out(t('workflow.approve.cancelled')); return 1; }
+  }
   if (p0 && !expect && ask && gate === gateWord(p0.node)) {
     c.out(t('workflow.approve.retype', { run: n(runId!), gate, hash: p0.binding.slice(0, 12) }));
-    expect = (await ask(t('workflow.approve.retypePrompt'))).trim();
+    c.out(n(p0.binding.slice(0, 12)));
+    expect = (await ask(t('workflow.approve.retypePrompt'))).replace(/\s+/g, '');
     if (!expect) { c.out(t('workflow.approve.cancelled')); return 1; }
   }
   if (!runId || (gate !== 'plan' && gate !== 'commit') || !expect || !as?.trim()) { c.err(t('workflow.usage.approve')); return 2; }
@@ -428,7 +509,7 @@ export async function cmdApprove(c: CliContext, git: GitWorkspace, runId: string
       const s0 = loadRunState<RunState>(c.store, runId)!;
       const problem = await checkRunContext(c, git, s0); if (problem) throw new Error(problem);
       const node = GATE[gate];
-      const s1 = approve(s0, node, as.trim(), new Date(), expect.trim().toLowerCase());
+      const s1 = approve(s0, node, as.trim(), new Date(), expect.replace(/\s+/g, '').toLowerCase());
       appendEvent(c.store, runId, { type: 'approval', node, approvedBy: as.trim(), binding: s1.approvals[node]!.binding });
       return advance(s1, deps(c, s1, git));
     });
@@ -478,14 +559,16 @@ export function cmdStatus(c: CliContext, runId?: string, json = false): number {
     c.out(jsonOut({ ...runSummary(s), history: s.history, pendingApproval: p ? { gate: gateWord(p.node), expectedHash: p.binding } : null, reason: s.reason ?? null }));
     return 0;
   }
-  report(c, s);
+  const tail = report(c, s, { tail: false });
   // Where the code goes for this run's judges (spec §2 objective 6), from the current configuration.
   const wf = workflowOf(c.cfg); const judge = (id: string) => { const a = c.cfg.agents[id]; if (!a) return t('workflow.judgeAbsent', { id: n(id) });
     if (a.runtime === 'opencode') return `${n(id)} (opencode: ${n(a.model ?? '')})`;
     if (a.runtime !== 'api') return `${n(id)} (${a.runtime})`; const p = c.cfg.providers![a.provider!]; return `${n(id)} (api: ${n(new URL(p.url).host)}/${n(p.model)})`; };
   const judges = [...new Set([...wf.challengers, ...wf.reviewers])].map(judge).join(', ');
   if (c.cfg.workflow) c.out(`  ${t('workflow.judges', { list: judges })}`); // default projects: no line
-  for (const h of s.history) c.out(`  ${n(h.at)}  ${n(h.node).padEnd(15)} ${n(h.outcome)}`); return 0;
+  for (const h of s.history) c.out(`  ${n(h.at)}  ${n(h.node).padEnd(15)} ${n(h.outcome)}`);
+  for (const l of tail) c.out(l);
+  return 0;
 }
 
 export function cmdShow(c: CliContext, runId: string | undefined, artifact: string | undefined): number {

@@ -38,7 +38,7 @@ Fonctionnalité: Les commandes de la CLI taskquoin
   @sandbox
   Scénario: doctor certifie chaque agent et refuse celui qui ne peut pas l'être
     Soit Taskquoin initialisé dans ce dépôt, mémoire désactivée
-    Quand le propriétaire exécute "doctor"
+    Quand le propriétaire exécute "doctor --details"
     Alors la commande échoue avec le code 1
     Et la sortie contient "Runtime claude: 2.1.327"
     Et la sortie contient "Bash sandbox (bubblewrap + socat): ✔"
@@ -50,7 +50,7 @@ Fonctionnalité: Les commandes de la CLI taskquoin
   Scénario: après acceptation du risque, doctor autorise les trois agents
     Soit Taskquoin initialisé dans ce dépôt, mémoire désactivée
     Et le propriétaire de test a accepté le risque "connector.write" pour l'agent "challenger"
-    Quand le propriétaire exécute "doctor"
+    Quand le propriétaire exécute "doctor --details"
     Alors la commande réussit
     Et la sortie contient "⚠ connector.write accepted risk (approved by test-owner until 2099-12-31"
     Et la sortie contient "Verdict: all 3 agents can run."

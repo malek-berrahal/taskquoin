@@ -20,14 +20,18 @@ import { codexSandboxFor } from '@taskquoin/runtime-codex';
 import { ClaudeMemMemory } from '@taskquoin/memory-claude-mem';
 import { GitWorkspace } from '@taskquoin/git';
 import { liveSquad } from './squad-live.ts';
-import { cmdApprove, cmdResume, resolveRun, cmdRun, requestFrom, cmdShow, cmdStatus, configDigest, type CliContext } from './workflow-cli.ts';
+import { cmdApprove, cmdResume, resolveRun, cmdRun, requestFrom, cmdShow, cmdStatus, configDigest, EDITOR_EXCLUDES, plainFailure, runtimeName, type CliContext } from './workflow-cli.ts';
 import { jsonOut, n as nz, nLog } from './tui/neutral.ts';
-import { animateLogo, completeCommand, consoleSurface, drawSlashMenu, lineReader, runConsole, slashMenu, squadOf, withTerminalReleased, type ConsoleCommands, type ConsoleIO, type SquadMember } from './console.ts';
+import { animateLogo, completeCommand, consoleSurface, drawBelow, lineReader, menuAfter, menuKey, menuStart, paintMenu, runConsole, slashMenuView, squadOf, withTerminalReleased, type ConsoleCommands, type ConsoleIO, type ConsoleStart, type SquadMember } from './console.ts';
+import { askChoice, nodeChoiceIO } from './choice-prompt.ts';
+import { choiceKey, choiceStart, drawChoice, renderChoice, type ChoiceKey, type ChoiceModel } from './tui/components/choice.ts';
+import { glyph, paint, stateToken } from './tui/tokens.ts';
+import { clip } from './tui/text.ts';
 import { sandboxedToolAvailable } from '@taskquoin/local-tool';
 import { installShortcut, removeShortcut, type ShortcutEnv } from './shortcut.ts';
 import { runtimeNotices } from './runtime-notices.ts';
 import { layoutOf } from './layout.ts';
-import { detectCaps } from './tui/caps.ts';
+import { detectCaps, type Caps } from './tui/caps.ts';
 import { nodeTty } from './tui/screen.ts';
 import { runDashboard } from './dashboard.ts';
 import type { DashStatic } from './dashboard-data.ts';
@@ -35,8 +39,8 @@ import { fileURLToPath } from 'node:url';
 import { homeMode, LOGO_ROWS, renderHome, type HomeModel } from './tui/components/home.ts';
 import { shownRun } from './tui/view.ts';
 import { timelineLine } from './tui/components/timeline.ts';
-import { en, english, ENGLISH_ONLY, loadPreferences, resolveLanguage, setLanguage, t, translate, type ParamNames, type Params } from './i18n/index.ts';
-import { alignColumns } from './i18n/width.ts';
+import { en, english, ENGLISH_ONLY, loadPreferences, resolveLanguage, setLanguage, t, tn, translate, type ParamNames, type Params } from './i18n/index.ts';
+import { alignColumns, padEndDisplay } from './i18n/width.ts';
 import { createInterface } from 'node:readline';
 import { appendHistory, loadHistory, scrubReadlineHistory } from './history.ts';
 import { displayWidth } from './i18n/width.ts';
@@ -119,11 +123,12 @@ function gate(cfg: TaskquoinConfig, h: HostReport, agentId: string, store: RepoS
   return g;
 }
 
-async function cmdInit(yes = false): Promise<number> {
+async function cmdInit(yes = false, o: { next?: boolean } = {}): Promise<number> {
   const h = await host(); const root = requireRepo(h);
   const p = join(root, CONFIG);
-  // An existing config is never overwritten, but the onboarding still runs (a repository initialised before it existed).
-  if (existsSync(p)) { err(t('cli.init.exists', { config: CONFIG })); await onboard(h, root, yes); return 1; }
+  // An existing config is never overwritten and that is not an error: the file is kept, the onboarding still runs
+  // (a repository initialised before it existed, or `taskquoin init` typed again to finish it).
+  if (existsSync(p)) { out(t('cli.init.exists', { config: CONFIG })); await onboard(h, root, yes); if (o.next !== false) out(t('cli.init.next')); return 0; }
   const stack = detectStack(root);
   const tools = { claude: !!h.runtimes.claude, codex: !!h.runtimes.codex, opencode: !!h.runtimes.opencode };
   const cfg0 = defaultConfig(stack, tools);
@@ -146,7 +151,7 @@ async function cmdInit(yes = false): Promise<number> {
   // OpenCode has no commands (the parser refuses shell.run for it): Taskquoin runs the tests with verify.command alone.
   if (stack === 'unknown') out(cfg0.agents.implementer?.runtime === 'opencode' ? t('cli.init.unknownStackOpencode', { config: CONFIG }) : t('cli.init.unknownStack', { config: CONFIG }));
   await onboard(h, root, yes);
-  out(t('cli.init.next'));
+  if (o.next !== false) out(t('cli.init.next'));
   return 0;
 }
 
@@ -154,8 +159,6 @@ async function cmdInit(yes = false): Promise<number> {
  * First-run onboarding (2026-12, Sylius): editor folders never block a run (local git exclude, the project's .gitignore
  * untouched); in a terminal, taskquoin.yaml is committed and Codex's unmeasured connector.write accepted only on a yes.
  */
-const EDITOR_EXCLUDES = ['.idea/', '*.iml', '.vscode/', '.history/', '.cursor/', '.zed/', '.fleet/', '.settings/', '.project', '.classpath', 'nbproject/',
-  '*.sublime-project', '*.sublime-workspace', '*.swp', '*.swo', '*~', '.#*', '.DS_Store', 'Thumbs.db', 'desktop.ini'];
 async function onboard(h: Awaited<ReturnType<typeof host>>, root: string, yes: boolean): Promise<void> {
   const git = (...a: string[]) => { const r = spawnSync('git', ['-C', root, ...a], { encoding: 'utf8' }); return { status: r.status, stdout: r.stdout ?? '' }; };
   const xp = git('rev-parse', '--git-path', 'info/exclude'); // git missing from PATH: nothing to onboard here
@@ -168,13 +171,17 @@ async function onboard(h: Awaited<ReturnType<typeof host>>, root: string, yes: b
     out(t('cli.init.excluded', { list: EDITOR_EXCLUDES.join(' ') }));
   }
   // A terminal asks; --yes (scripts, IDE tasks, other terminals) does it all; otherwise the exact commands are printed.
+  // The questions are choices (arrows, or typed where the cursor may not move); the option under the cursor at first
+  // changes nothing, so Enter alone commits nothing and accepts nothing.
   const tty = !!process.stdin.isTTY && !!process.stdout.isTTY;
-  const rl = tty && !yes ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
-  const ask = (q: string) => (rl ? new Promise<string>(r => rl.question(q, a => r(a.trim()))) : Promise.resolve(''));
+  const asking = tty && !yes;
+  const caps = detectCaps({ stdinTTY: !!process.stdin.isTTY, stdout: process.stdout, env: process.env });
+  const pick = (m: ChoiceModel) => askChoice(m, caps, nodeChoiceIO(process.stdin, process.stdout, askStdin));
+  const ask = async (q: string) => (asking ? ((await askStdin(q)) ?? '').trim() : '');
   const REASON = 'Codex reviews read-only; no connector configured (accepted at taskquoin init)';
-  try {
+  {
     if (git('status', '--porcelain', '--', CONFIG).stdout.trim()) { // untracked or modified: a run needs a clean tree
-      if (yes || (rl && !/^[nN]/.test(await ask(t('cli.init.askCommit', { config: CONFIG }))))) {
+      if (yes || (asking && (await pick({ question: t('cli.init.askCommit', { config: CONFIG }), options: [t('cli.init.commitNo'), t('cli.init.commitYes')], initial: 0, cancel: 0 })) === 1)) {
         if (git('add', '--', CONFIG).status === 0 && git('commit', '-q', '-m', 'taskquoin init', '--', CONFIG).status === 0) out(t('cli.init.committed', { config: CONFIG }));
         else err(t('cli.init.commitFailed', { config: CONFIG }));
       } else out(t('cli.init.commitHint', { config: CONFIG }));
@@ -186,12 +193,12 @@ async function onboard(h: Awaited<ReturnType<typeof host>>, root: string, yes: b
       if (f.length !== 1 || f[0].capability !== 'connector.write') continue;
       const until = new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10);
       out(t('cli.init.codexRisk', { agent: nz(id) }));
-      const accept = yes || (rl ? /^[yYoO]/.test(await ask(t('cli.init.askRisk'))) : false);
+      const accept = yes || (asking && (await pick({ question: t('cli.init.askRisk'), options: [t('cli.init.riskNo'), t('cli.init.riskYes')], initial: 0, cancel: 0 })) === 1);
       const name = accept ? name0 || (await ask(t('cli.init.askName'))) : '';
       if (accept && name) { await cmdAcceptRisk(id, 'connector.write', { reason: REASON, expires: until, as: name }); continue; }
       out(t('cli.init.riskHint', { agent: nz(id), until, command: `taskquoin accept-risk ${id} connector.write --reason "${REASON}" --expires ${until} --as "<name>"` })); // i18n-ok: command line to type
     }
-  } finally { rl?.close(); }
+  }
 }
 
 function printGate(id: string, cfg: TaskquoinConfig, g: GateResult & { runtimeFound: boolean }) {
@@ -212,22 +219,8 @@ function printGate(id: string, cfg: TaskquoinConfig, g: GateResult & { runtimeFo
   for (const f of g.failures) if (!shown.has(f)) out(`  ✖ ${nz(f.message)}`);
 }
 
-async function cmdDoctor(): Promise<number> {
-  const h = await host(); const root = requireRepo(h); const cfg = loadConfig(root);
-  out(t('cli.doctor.title', { root: nz(root) }));
-  for (const rt of ['claude', 'codex', 'opencode'] as const) {
-    const p = h.runtimes[rt]; const m = loadMatrix(rt);
-    if (p?.installed) { out(t('cli.doctor.runtimeFallback', { rt, installed: nz(p.installed.version ?? '?'), version: nz(p.version ?? '?'), bin: nz(p.bin) })); continue; }
-    out(p ? t('cli.doctor.runtime', { rt, version: nz(p.version ?? '?'), bin: nz(p.bin), mark: p.version === m.runtimeVersion ? '✔' : t('cli.doctor.matrix', { version: m.runtimeVersion }) }) : t('cli.doctor.runtimeMissing', { rt }));
-  }
-  // Claude Code not measured and the measured one not used: why, and the `taskquoin upgrade` command that fixes it.
-  for (const n of runtimeNotices(h, loadMatrix('claude').runtimeVersion, 'cli')) if (n.kind === 'action') out(n.text);
-  out(t('cli.doctor.bash', { state: h.bashSandbox ? '✔' : t('cli.doctor.bashMissing') }));
-  out(t('cli.doctor.file', { state: h.fileSandbox ? '✔' : t('cli.doctor.fileMissing') }));
-  out(t('cli.doctor.isolation', { state: h.localIsolation ? '✔' : t('cli.doctor.isolationMissing') }));
-  out(t('cli.doctor.hook', { state: existsSync(HOOK_ENTRY) ? '✔' : t('cli.doctor.hookMissing'), path: HOOK_ENTRY }));
-  const conns = Object.entries(cfg.connectors);
-  // Where this project's code goes (multi-LLM A): every agent that receives it, grouped by destination.
+/** Who receives this project's code (multi-LLM A): every agent the workflow calls, grouped by destination. */
+function codeDestinations(cfg: TaskquoinConfig): Map<string, { ids: string[]; local: boolean }> {
   const used = [...new Set(['planner', 'implementer', ...workflowOf(cfg).challengers, ...workflowOf(cfg).reviewers])].filter(id => cfg.agents[id]);
   const dest = new Map<string, { ids: string[]; local: boolean }>();
   for (const id of used) {
@@ -242,6 +235,77 @@ async function cmdDoctor(): Promise<number> {
     else { const p = cfg.providers![a.provider!]; const u = new URL(p.url); where = `${nz(u.host)} (${nz(p.model)})`; local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname); }
     dest.set(where, { ids: [...(dest.get(where)?.ids ?? []), id], local });
   }
+  return dest;
+}
+
+/**
+ * `taskquoin doctor`: the verdict FIRST, in plain words — every agent ready, or who is blocked, why, and the one
+ * command that lifts it — then one line per agent and where the code goes. `--details` adds everything the engine
+ * knows (runtimes, sandboxes, each rule and its mechanism): that part is the output doctor always had.
+ * Every state comes from the gates computed now; nothing is remembered.
+ */
+async function cmdDoctor(details = false): Promise<number> {
+  const h = await host(); const root = requireRepo(h); const cfg = loadConfig(root);
+  const caps = detectCaps({ stdinTTY: !!process.stdin.isTTY, stdout: process.stdout, env: process.env });
+  const ids = Object.keys(cfg.agents);
+  const gates = new Map(ids.map(id => [id, { ...gate(cfg, h, id), skillErrors: resolveAgentSkills(cfg, repoStore(root), id).errors }]));
+  const wf = workflowOf(cfg); const readOnly = new Set<string>(['planner', ...wf.challengers, ...wf.reviewers]);
+  const sandbox = await sandboxedToolAvailable();
+  const squad = squadOf(cfg.agents, (id) => gates.get(id)!, sandbox);
+  /** Why an agent is blocked and what to type, in plain words (a skill that cannot load keeps its own message). */
+  const blockedWhy = (id: string) => {
+    const g = gates.get(id)!; const a = cfg.agents[id];
+    if (g.ok && g.runtimeFound && g.skillErrors.length) return { why: nz(g.skillErrors[0]!), action: 'taskquoin skills list' }; // i18n-ok: command to type
+    const p = plainFailure({ agent: id, runtime: a.runtime, runtimeFound: g.runtimeFound, readOnly: readOnly.has(id), hasShell: a.runtime === 'opencode' || !!(a.capabilities['shell.run']?.length), ...(g.failures[0] ? { failure: g.failures[0] } : {}) });
+    return { why: p.why, ...(p.action ? { action: p.action } : {}) };
+  };
+  const refused = ids.filter(id => !isReady(gates.get(id)!));
+  const role = (id: string) => squad.find(m => m.agent === id)?.role ?? nz(id);
+  if (!refused.length) out(`${glyph('done', caps)} ${tn('cli.doctor.ready', ids.length)}`);
+  else {
+    const first = refused[0]!; const w = blockedWhy(first);
+    out(`${glyph('failed', caps)} ${t('cli.doctor.blocked', { ok: ids.length - refused.length, total: ids.length, role: role(first), runtime: runtimeName(cfg.agents[first].runtime) })}`);
+    out(`  ${w.why}`);
+    if (w.action) out(`  ${caps.charset === 'utf8' ? '→' : '->'} ${w.action}`);
+  }
+  // Claude Code not measured and the measured one not used: why, and the `taskquoin upgrade` command that fixes it.
+  const notices = runtimeNotices(h, loadMatrix('claude').runtimeVersion, 'cli').filter(n => n.kind === 'action');
+  if (!details) {
+    for (const n of notices) out(n.text);
+    out();
+    const version = (rt: string) => (rt === 'api' ? '' : ` ${nz(h.runtimes[rt as RuntimeId & keyof typeof h.runtimes]?.version ?? '?')}`);
+    const rows = squad.map(m => [`  ${paint(stateToken(m.state), glyph(m.state, caps), caps)} ${m.role}`,
+      m.agent === undefined ? t('cli.doctor.tester') : `${m.agent} · ${runtimeName(m.runtime ?? '')}${gates.get(m.agent)?.runtimeFound ? version(m.runtime ?? '') : ''}`] as const);
+    const left = Math.max(...rows.map(r => displayWidth(r[0].replace(/\x1b\[[0-9;]*m/g, '')))), mid = Math.max(...rows.map(r => displayWidth(r[1])));
+    squad.forEach((m, i) => {
+      const word = m.state === 'ready' ? t('cli.doctor.state.ready') : m.state === 'risk' ? t('cli.doctor.state.risk') : t('cli.doctor.state.blocked');
+      const lead = rows[i]![0]; const pad = ' '.repeat(left - displayWidth(lead.replace(/\x1b\[[0-9;]*m/g, '')));
+      out(`${lead}${pad}  ${padEndDisplay(rows[i]![1], mid)}  ${paint(stateToken(m.state), word, caps)}`);
+      if (m.state !== 'blocked') return;
+      if (m.agent === undefined) { out(`      ${t('cli.doctor.fileMissing').replace(/^\S+\s/, '')}`); return; }
+      if (m.agent === refused[0]) return; // said under the verdict
+      const w = blockedWhy(m.agent);
+      out(`      ${w.why}`); if (w.action) out(`      ${caps.charset === 'utf8' ? '→' : '->'} ${w.action}`);
+    });
+    out();
+    out(`  ${t('cli.doctor.sentTo', { list: [...codeDestinations(cfg)].map(([where, d]) => `${where}${d.local ? ` (${t('cli.where.stays')})` : ''}`).join(', ') })}`);
+    out(`  ${t('cli.doctor.more')}`);
+    return refused.length ? 1 : 0;
+  }
+  out();
+  out(t('cli.doctor.title', { root: nz(root) }));
+  for (const rt of ['claude', 'codex', 'opencode'] as const) {
+    const p = h.runtimes[rt]; const m = loadMatrix(rt);
+    if (p?.installed) { out(t('cli.doctor.runtimeFallback', { rt, installed: nz(p.installed.version ?? '?'), version: nz(p.version ?? '?'), bin: nz(p.bin) })); continue; }
+    out(p ? t('cli.doctor.runtime', { rt, version: nz(p.version ?? '?'), bin: nz(p.bin), mark: p.version === m.runtimeVersion ? '✔' : t('cli.doctor.matrix', { version: m.runtimeVersion }) }) : t('cli.doctor.runtimeMissing', { rt }));
+  }
+  for (const n of notices) out(n.text);
+  out(t('cli.doctor.bash', { state: h.bashSandbox ? '✔' : t('cli.doctor.bashMissing') }));
+  out(t('cli.doctor.file', { state: h.fileSandbox ? '✔' : t('cli.doctor.fileMissing') }));
+  out(t('cli.doctor.isolation', { state: h.localIsolation ? '✔' : t('cli.doctor.isolationMissing') }));
+  out(t('cli.doctor.hook', { state: existsSync(HOOK_ENTRY) ? '✔' : t('cli.doctor.hookMissing'), path: HOOK_ENTRY }));
+  const conns = Object.entries(cfg.connectors);
+  const dest = codeDestinations(cfg);
   for (const id of workflowOf(cfg).reviewers) {
     const rt = cfg.agents[id]?.runtime;
     if (rt && rt !== 'api' && rt === cfg.agents.implementer?.runtime) out(t('cli.doctor.sameModel', { id: nz(id), rt, config: CONFIG }));
@@ -254,17 +318,14 @@ async function cmdDoctor(): Promise<number> {
     out(t('cli.doctor.memory', { state: !lo.ok ? t('cli.doctor.memRefused', { reason: nz(lo.reason ?? '') }) : (await mem.available()) ? t('cli.doctor.memOk') : t('cli.doctor.memNoWorker') }));
   } else out(t('cli.doctor.memory', { state: t('cli.doctor.memOff') }));
   out();
-  let refused = 0;
-  for (const id of Object.keys(cfg.agents)) {
-    const g = gate(cfg, h, id); printGate(id, cfg, g);
+  for (const id of ids) {
+    printGate(id, cfg, gates.get(id)!);
     const sk = resolveAgentSkills(cfg, repoStore(root), id);
     if ((cfg.agents[id].skills ?? []).length) out(t('cli.doctor.skills', { list: [...sk.loaded.map(x => `✔ ${nz(x.name)} (${nz(x.origin)}, ${x.treeHash.slice(7, 19)})`), ...sk.errors.map(e => `✖ ${nz(e)}`)].join(' · ') }));
-    if (!isReady({ ...g, skillErrors: sk.errors })) refused++;
     out();
   }
-  const n = Object.keys(cfg.agents).length;
-  out(refused ? t('cli.doctor.verdictSome', { ok: n - refused, total: n }) : t('cli.doctor.verdictAll', { total: n }));
-  return refused ? 1 : 0;
+  out(refused.length ? t('cli.doctor.verdictSome', { ok: ids.length - refused.length, total: ids.length }) : t('cli.doctor.verdictAll', { total: ids.length }));
+  return refused.length ? 1 : 0;
 }
 
 async function cmdCheck(agentId: string | undefined, json: boolean): Promise<number> {
@@ -294,6 +355,47 @@ async function cmdAcceptRisk(agentId: string | undefined, capability: string | u
   out(`  ${nz(f.message)}`);
   out(t('cli.accept.stops'));
   return 0;
+}
+
+/**
+ * `taskquoin accept-risk` alone, at a terminal: the rules a READ-ONLY agent claims but Taskquoin could not measure, in
+ * plain words, then the reason, the date and the name with their defaults, and a typed word to record it. It records
+ * exactly what the full command records (which stays for scripts). The agent that writes is never proposed here:
+ * its fix is the configuration, as `run` says.
+ */
+async function cmdAcceptRiskGuided(): Promise<number> {
+  const h = await host(); const root = requireRepo(h); const cfg = loadConfig(root);
+  const wf = workflowOf(cfg); const readOnly = new Set<string>(['planner', ...wf.challengers, ...wf.reviewers]);
+  const open = Object.keys(cfg.agents).filter(id => cfg.agents[id].runtime !== 'api' && readOnly.has(id) && h.runtimes[cfg.agents[id].runtime as 'claude' | 'codex' | 'opencode'])
+    .flatMap(id => gate(cfg, h, id).failures.filter(f => /the mechanism is not measured/.test(f.message)).map(f => ({ id, f })));
+  if (!open.length) { out(t('cli.accept.nothing')); return 0; }
+  out(tn('cli.accept.guided.head', open.length));
+  out();
+  for (const { id, f } of open) {
+    const a = cfg.agents[id];
+    out(`  ${nz(id)} (${runtimeName(a.runtime)} ${nz(h.runtimes[a.runtime as 'claude' | 'codex' | 'opencode']?.version ?? '?')})`); // i18n-ok: ids and versions
+    out(`  ${plainFailure({ agent: id, runtime: a.runtime, runtimeFound: true, readOnly: true, hasShell: true, failure: f }).why}`);
+  }
+  out();
+  const line = async (q: string): Promise<string | undefined> => (await askStdin(q))?.trim();
+  // The default reason is offered only where it is true: a Codex reviewer, connector.write, and no connector configured.
+  const usual = open.every(({ id, f }) => cfg.agents[id].runtime === 'codex' && f.capability === 'connector.write') && !Object.keys(cfg.connectors).length
+    ? 'Codex reviews read-only; no connector configured' : ''; // i18n-ok: recorded with the acceptance (data, English like the run reasons)
+  const reason = (await line(usual ? t('cli.accept.guided.reason', { reason: usual }) : t('cli.accept.guided.reasonNone'))) || usual;
+  if (!reason) { out(t('cli.accept.guided.cancelled')); return 1; }
+  const until0 = new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10);
+  const expires = (await line(t('cli.accept.guided.until', { date: until0 }))) || until0;
+  if (!isRealDate(expires)) { err(t('cli.accept.required')); return 2; }
+  if (expires < new Date().toISOString().slice(0, 10)) { err(t('cli.accept.past')); return 2; }
+  const git = gitUserName();
+  const as = (await line(git ? t('cli.accept.guided.name', { name: nz(git) }) : t('cli.init.askName'))) || git;
+  if (!as) { out(t('cli.accept.guided.cancelled')); return 1; }
+  // A typed word, not y/n: a reflex or a key typed ahead must not record a risk.
+  const word = t('cli.accept.guided.word');
+  if (((await line(t('cli.accept.guided.confirm', { word }))) ?? '').toLowerCase() !== word.toLowerCase()) { out(t('cli.accept.guided.cancelled')); return 1; }
+  let code = 0;
+  for (const { id, f } of open) code = Math.max(code, await cmdAcceptRisk(id, f.capability, { reason, expires, as }));
+  return code;
 }
 
 /** `connect opencode` (spec §5.2): OpenCode's own sign-in, on Taskquoin's OpenCode directory; secrets are never printed. */
@@ -356,7 +458,7 @@ async function cmdUninstall(purge: boolean): Promise<number> {
 /** Short commands are aligned in one column by display width; the long ones keep their description on the next line. */
 export function help(): string {
   const col: [string, string][] = [
-    ['  init', t('cli.help.init')], ['  doctor', t('cli.help.doctor')], ['  check <agent> [--json]', t('cli.help.check')], ['  version', t('cli.help.version')],
+    ['  init', t('cli.help.init')], ['  doctor [--details]', t('cli.help.doctor')], ['  "<request>"', t('cli.help.request')], ['  check <agent> [--json]', t('cli.help.check')], ['  version', t('cli.help.version')],
     ['  upgrade [auto|path|install] [--offline]', t('cli.help.upgrade')], ['  console', t('cli.help.console')], ['  run "<request>"', t('cli.help.run')], ['  status [<run>] [--json]', t('cli.help.status')],
     ['  dashboard [<run>]', t('cli.help.dashboard')], ['  show <run>', t('cli.help.showList')], ['  show <run> <artifact>', t('cli.help.showOne')], ['  resume <run>', t('cli.help.resume')],
     ['  skills list', t('cli.help.skillsList')], ['  skills audit <dir>', t('cli.help.skillsAudit')],
@@ -366,9 +468,9 @@ export function help(): string {
   const wrap = ' '.repeat(L[0]!.length - col[0]![1].length);
   return [
     t('cli.help.title'), '',
-    t('cli.help.setup'), at('init'), at('doctor'), at('upgrade [auto|path|install] [--offline]'), at('check <agent> [--json]'),
+    t('cli.help.setup'), at('init'), at('doctor [--details]'), at('upgrade [auto|path|install] [--offline]'), at('check <agent> [--json]'),
     '  accept-risk <agent> <capability> --reason "<why>" --expires YYYY-MM-DD --as <name>', wrap + t('cli.help.acceptRisk'), at('version'),
-    t('cli.help.workflow'), at('console'), at('run "<request>"'), at('status [<run>] [--json]'), at('dashboard [<run>]'), at('show <run>'), at('show <run> <artifact>'),
+    t('cli.help.workflow'), at('"<request>"'), at('console'), at('run "<request>"'), at('status [<run>] [--json]'), at('dashboard [<run>]'), at('show <run>'), at('show <run> <artifact>'),
     '  approve <run> <plan|commit> --expect <hash> --as <name>', wrap + t('cli.help.approve'), at('resume <run>'),
     t('cli.help.skills'), at('skills list'), at('skills audit <dir>'),
     `  skills import <dir> --source "<owner/repo@commit>"   ${t('cli.help.skillsImport')}`,
@@ -425,7 +527,7 @@ async function cmdUpgradeWith(arg: string | undefined, o: { h: HostReport; offli
 const isOffline = (flag?: boolean) => !!flag || process.env.TASKQUOIN_OFFLINE === '1';
 
 /** `taskquoin console`: the same commands behind `/…` lines; approvals need the hash retyped (see console.ts). */
-async function cmdConsole(offline: boolean): Promise<number> {
+async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<number> {
   const { c, git } = await ctx();
   const tty = !!process.stdin.isTTY;
   let currentRun: string | undefined; let cmdsRef: ConsoleCommands | undefined;
@@ -447,30 +549,113 @@ async function cmdConsole(offline: boolean): Promise<number> {
   // The menu and the colours of the error lines follow the caps (AC-2): nothing drawn with TERM=dumb, in a pipe or plain mode.
   const surface = consoleSurface(c.caps!, !!process.stderr.isTTY);
   // readline's own line editing moves the cursor (CSI G/J): only where the caps allow cursor control (AC-2, PTY test).
-  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: tty && c.caps!.cursor, ...(tty ? { completer, history: loadHistory(c.store).reverse(), historySize: 500 } : {}) });
-  rl.on('SIGINT', () => out('\n' + t('cli.console.sigint')));
+  // escapeCodeTimeout: a lone Esc (close the menu, cancel a choice) is delivered after 50 ms, not readline's 500.
+  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: tty && c.caps!.cursor, escapeCodeTimeout: 50, ...(tty ? { completer, history: loadHistory(c.store).reverse(), historySize: 500 } : {}) });
   // History keeps `/` commands only: readline's in-memory copy drops names and hashes, the file never gets them.
   if (tty) rl.on('line', (l) => { scrubReadlineHistory(rl as unknown as { history?: string[] }, l); appendHistory(c.store, l); });
-  // readline owns the prompt (redrawn correctly); the "/" menu is drawn only while a prompt waits for input.
+  // readline owns the prompt (redrawn correctly); the "/" menu and the key bar are drawn only while a prompt waits for input.
   const reader = lineReader(rl, (s) => process.stdout.write(s), { discardTypeAhead: tty, showPrompt: (q) => { rl.setPrompt(q); rl.prompt(); } });
-  let prompting = false; let menuShown = false;
+  /**
+   * Under the input line: the "/" menu while a command is typed, else the key bar of the prompt. One write per key,
+   * none when nothing changed; nothing at all when the line reaches the right edge (readline then redraws by itself).
+   *
+   * The arrows go to the menu, and a choice question gets every key, through a wrapper of readline's `_ttyWrite` (the
+   * hook Node's own REPL uses; a `keypress` listener cannot stop readline from handling the key). It is a private
+   * name: when it is not a function (or TASKQUOIN_NO_ARROW_MENU=1) the menu is drawn as before, not navigable, and
+   * choices are typed. A PTY test fails the day Node drops the alias.
+   */
+  interface RlKey { name?: string; ctrl?: boolean; meta?: boolean; shift?: boolean }
+  const rlx = rl as unknown as { _ttyWrite?: (s: string, key: RlKey) => void; line: string; cursor: number };
+  const navigable = surface.menu && typeof rlx._ttyWrite === 'function' && process.env.TASKQUOIN_NO_ARROW_MENU !== '1';
+  const cols = () => process.stdout.columns || 80;
+  const capsNow = (): Caps => ({ ...c.caps!, columns: cols(), rows: process.stdout.rows || 24 });
+  let prompting = false; let bar: string | undefined; let menu = menuStart(); let shown = '';
+  const viewNow = () => slashMenuView(rl.line, cols(), { ...(menu.selected !== undefined ? { selected: menu.selected } : {}), rows: process.stdout.rows || 24, keys: navigable, charset: c.caps!.charset });
+  const redraw = (force = true): void => {
+    if (!prompting || !surface.menu) return;
+    const promptWidth = displayWidth(rl.getPrompt());
+    if (promptWidth + displayWidth(rl.line) + 1 > cols()) { shown = ''; return; }
+    const view = bar !== undefined && (!navigable || (menu.open && !menu.closed)) ? viewNow() : undefined;
+    const lines = view?.lines.length ? paintMenu(view.lines, view.at, c.caps!) : bar ? [clip(bar, cols())] : [];
+    const key = lines.join('\n');
+    if ((!force && key === shown) || (key === '' && shown === '')) return;
+    process.stdout.write(drawBelow({ promptWidth, line: rl.line, cursor: rl.cursor, lines }));
+    shown = key;
+  };
+  rl.on('SIGINT', () => { if (shown !== '') { process.stdout.write('\x1b[J'); shown = ''; } out('\n' + t('cli.console.sigint')); });
+  rl.on('line', () => { if (shown !== '') process.stdout.write('\x1b[J'); shown = ''; menu = menuStart(); });
+
+  let choice: ((key: RlKey, ch: string) => void) | undefined; let endChoice: (() => void) | undefined;
+  let lastChunk = ''; // Enter answers a choice only when it came alone (never inside a paste or with type-ahead)
+  if (navigable) process.stdin.prependListener('data', (d: Buffer | string) => { lastChunk = typeof d === 'string' ? d : d.toString('utf8'); });
+  rl.on('close', () => endChoice?.());
+  const choose = (m: ChoiceModel): Promise<number> => new Promise((resolve) => {
+    reader.discard(); rlx.line = ''; rlx.cursor = 0; // what was typed before the question never answers it
+    let st = choiceStart(m), drawn = 0;
+    const draw = (): void => { const lines = renderChoice(m, st, capsNow()); process.stdout.write(drawChoice(lines, drawn)); drawn = lines.length; };
+    const end = (index: number): void => { choice = undefined; endChoice = undefined; process.stdout.write(drawChoice([], drawn)); resolve(index); };
+    endChoice = () => end(m.cancel);
+    choice = (k, ch) => {
+      const key: ChoiceKey = k.ctrl ? { name: k.name === 'c' || k.name === 'd' ? 'cancel' : 'other' }
+        : k.name === 'up' || (k.name === 'k' && !k.meta) ? { name: 'up' } : k.name === 'down' || (k.name === 'j' && !k.meta) ? { name: 'down' }
+        : k.name === 'return' || k.name === 'enter' ? { name: 'enter' } : k.name === 'escape' ? { name: 'cancel' }
+        : /^[1-9]$/.test(ch ?? '') ? { name: 'digit', n: Number(ch) } : { name: 'other' };
+      const next = choiceKey(m, st, key, lastChunk === '\r' || lastChunk === '\n');
+      if (next.done !== undefined) { end(next.done); return; }
+      if (next.at !== st.at) { st = next; draw(); }
+    };
+    draw();
+  });
+
   const io: ConsoleIO = {
-    ask: async (q) => { prompting = true; try { return await reader.ask(q); } finally { prompting = false; } },
+    ask: async (q, o) => {
+      prompting = true; bar = o?.bar; menu = menuStart();
+      try { const answer = reader.ask(q); redraw(); return await answer; } finally { prompting = false; bar = undefined; }
+    },
     setCurrent: (r) => { currentRun = r; },
     out, err: (s) => err(surface.error(s)),
+    terminal: tty,
+    ...(navigable ? { choose } : {}),
   };
-  if (surface.menu) {
+  if (navigable) {
+    const orig = rlx._ttyWrite!.bind(rl);
+    let inserting = false;
+    rlx._ttyWrite = (s, key) => {
+      const k = key ?? {};
+      if (inserting) { orig(s, k); return; }
+      if (choice) { choice(k, s); return; }
+      if (!prompting || bar === undefined) { orig(s, k); return; } // a name or a hash is being typed: no menu there
+      // (readline reports a lone Esc with meta set)
+      const nav = k.name === 'escape' ? 'esc' : k.ctrl || k.meta ? undefined : k.name === 'up' || k.name === 'down' || k.name === 'tab' ? k.name : k.name === 'return' || k.name === 'enter' ? 'enter' : undefined;
+      if (nav) {
+        const r = menuKey(menu, nav, menu.open && !menu.closed ? viewNow().commands : []);
+        if (r.action.kind !== 'pass') {
+          menu = r.state;
+          if (r.action.kind === 'insert') {
+            // The chosen command is INSERTED, never run: a second Enter sends it.
+            const text = r.action.text;
+            inserting = true;
+            try { rl.write(null, { ctrl: true, name: 'e' }); if (text.startsWith(rl.line)) rl.write(text.slice(rl.line.length)); } finally { inserting = false; }
+          }
+          redraw(); return;
+        }
+      }
+      if (nav === 'enter') { orig(s, k); return; } // the line is sent: the `line` handler erases what is under it
+      const before = rl.line, at = rl.cursor;
+      orig(s, k);
+      const history = k.name === 'up' || k.name === 'down' || (!!k.ctrl && (k.name === 'p' || k.name === 'n'));
+      const moved = k.name === 'left' || k.name === 'right' || k.name === 'home' || k.name === 'end';
+      if (!moved) menu = menuAfter(menu, rl.line, !history, slashMenuView(rl.line, cols()).commands);
+      // a character added at the end leaves what is under the line untouched: nothing to write if it is the same
+      const appended = !history && !moved && !k.ctrl && !k.meta && typeof s === 'string' && s !== '' && rl.cursor === rl.line.length && rl.line === before + s;
+      const untouched = rl.line === before && rl.cursor === at; // a key readline ignored (an unknown sequence): nothing moved
+      redraw(!appended && !untouched);
+    };
+  } else if (surface.menu) {
     process.stdin.on('keypress', (_ch, key: { name?: string } | undefined) => {
       if (key?.name === 'return' || key?.name === 'enter') return;
-      setImmediate(() => {
-        if (!prompting) return;
-        const items = slashMenu(rl.line, process.stdout.columns || 80);
-        if (!items.length && !menuShown) return;
-        process.stdout.write(drawSlashMenu({ promptWidth: displayWidth(rl.getPrompt()), line: rl.line, cursor: rl.cursor, items, caps: c.caps! }));
-        menuShown = items.length > 0;
-      });
+      setImmediate(() => redraw());
     });
-    rl.on('line', () => { if (menuShown) { process.stdout.write('\x1b[J'); menuShown = false; } });
   }
   // The console loaded taskquoin.yaml once: if it changes (or disappears) while the console is open, commands are
   // refused instead of running with a stale config (or a helper exiting the whole console).
@@ -493,6 +678,7 @@ async function cmdConsole(offline: boolean): Promise<number> {
     }),
     pending: (r) => { const s = loadRunState<RunState>(c.store, r); const p = s && pendingApproval(s); return p ? { gate: p.node === 'approve-plan' ? 'plan' : 'commit', binding: p.binding } : undefined; },
     runs: () => listRuns(c.store),
+    approver: () => gitUserName(),
     approval: (r) => {
       const s = loadRunState<RunState>(c.store, r); if (!s) return undefined;
       let events: Record<string, unknown>[] = []; try { events = readEvents(c.store, r).events; } catch { /* no log yet: the view shows what the state holds */ }
@@ -518,7 +704,7 @@ async function cmdConsole(offline: boolean): Promise<number> {
   // The logo is revealed while the screen is built (a terminal with colours, Full or Compact; TASKQUOIN_NO_ANIMATION=1 turns it off).
   const animate = caps.motion && caps.colorDepth > 0 && homeMode(caps) !== 'minimal';
   if (animate) await animateLogo((s) => process.stdout.write(s), (ms) => new Promise(r => setTimeout(r, ms)), lines.slice(0, LOGO_ROWS));
-  try { return await runConsole(io, cmds, (animate ? lines.slice(LOGO_ROWS) : lines).join('\n'), caps); } finally { rl.close(); }
+  try { return await runConsole(io, cmds, (animate ? lines.slice(LOGO_ROWS) : lines).join('\n'), caps, start); } finally { rl.close(); }
 }
 
 /** This file, for the console's `/dashboard` child process and the dashboard's `taskquoin approve` process. */
@@ -582,7 +768,7 @@ async function main(): Promise<number> {
   try {
     parsed = parseArgs({ allowPositionals: true, options: { json: { type: 'boolean' }, 'purge-state': { type: 'boolean' },
       reason: { type: 'string' }, expires: { type: 'string' }, as: { type: 'string' }, help: { type: 'boolean', short: 'h' },
-      source: { type: 'string' }, 'accept-findings': { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, expect: { type: 'string' }, remove: { type: 'boolean' }, offline: { type: 'boolean' } } });
+      source: { type: 'string' }, 'accept-findings': { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, expect: { type: 'string' }, remove: { type: 'boolean' }, offline: { type: 'boolean' }, details: { type: 'boolean' } } });
   } catch (e) { err(`taskquoin: ${nz((e as Error).message)}\n${help()}`); return 2; } // i18n-ok: node's parseArgs message (usage errors exit 2, Codex R4)
   const { positionals, values } = parsed;
   if (values.help) { out(help()); return 0; }
@@ -597,7 +783,7 @@ async function main(): Promise<number> {
     case 'help': out(help()); return 0;
     case 'version': out(`taskquoin ${LAYOUT.version}`); return 0;
     case 'init': return cmdInit(!!values.yes);
-    case 'doctor': return cmdDoctor();
+    case 'doctor': return cmdDoctor(!!values.details);
     case 'upgrade': return (await cmdUpgradeWith(arg, { h: await host(), offline: isOffline(values.offline), ask: askStdin, surface: 'cli' })).code;
     case 'check': return cmdCheck(arg, !!values.json);
     case 'console': return cmdConsole(isOffline(values.offline));
@@ -611,17 +797,32 @@ async function main(): Promise<number> {
     case 'approve': {
       const { c, git } = await ctx(); const [r, g] = resolveRun(c, arg, arg2, true);
       const tty = !!process.stdin.isTTY && !!process.stdout.isTTY;
-      const rl = tty && !values.expect ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
-      try { return await cmdApprove(c, git, r, g, values.expect, values.as ?? gitUserName(), rl ? (q) => new Promise(res => rl.question(q, a => res(a))) : undefined); } finally { rl?.close(); }
+      // At a terminal what is missing is asked for: the name (no --as and no git user.name), then the hash.
+      const as = values.as ?? gitUserName();
+      const rl = tty && (!values.expect || !as?.trim()) ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
+      try { return await cmdApprove(c, git, r, g, values.expect, as, rl ? (q) => new Promise(res => rl.question(q, a => res(a))) : undefined); } finally { rl?.close(); }
     }
     case 'resume': { const { c, git } = await ctx(); return cmdResume(c, git, resolveRun(c, arg, undefined, true)[0]); }
     case 'dashboard': return cmdDashboard(arg);
     case 'status': { const { c } = await ctx(); return cmdStatus(c, arg, !!values.json); }
     case 'show': { const { c } = await ctx(); const [r, a] = resolveRun(c, arg, arg2); return cmdShow(c, r, a); }
     case 'skills': { const h = await host(); const root = requireRepo(h); return cmdSkills(repoStore(root), arg, arg2, { source: values.source, as: values.as, acceptFindings: !!values['accept-findings'] }, out, err); }
-    case 'accept-risk': return cmdAcceptRisk(arg, arg2, { reason: values.reason, expires: values.expires, as: values.as });
+    case 'accept-risk':
+      // Alone at a terminal it is guided; with arguments (scripts) it is the full command, unchanged.
+      if (!arg && !values.reason && !values.expires && !values.as && process.stdin.isTTY && process.stdout.isTTY) return cmdAcceptRiskGuided();
+      return cmdAcceptRisk(arg, arg2, { reason: values.reason, expires: values.expires, as: values.as });
     case 'uninstall': return cmdUninstall(!!values['purge-state']);
-    default: err(t('cli.usage')); return 2;
+    default: {
+      // One command to start: `taskquoin "<request>"` — a single quoted argument that is not a command. It opens the
+      // console with the request behind the "Start this run?" question (default: No); a repository that is not
+      // prepared yet gets init's onboarding first. A single word is a mistyped command, never a request.
+      if (positionals.length === 1 && /\s/.test(cmd.trim()) && process.stdin.isTTY && process.stdout.isTTY) {
+        const h = await host(); const root = requireRepo(h);
+        if (!existsSync(join(root, CONFIG))) { const code = await cmdInit(false, { next: false }); if (code !== 0) return code; }
+        return cmdConsole(isOffline(values.offline), { request: cmd });
+      }
+      err(t('cli.usage')); return 2;
+    }
   }
 }
 

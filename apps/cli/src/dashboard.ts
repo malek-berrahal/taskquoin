@@ -177,6 +177,9 @@ export interface DashDeps {
 /** One `taskquoin approve` started from this dashboard and what the store says it did. */
 interface Started { runId: string; short: string; gate: Gate; binding: string; as: string; form: ApprovalForm; child?: ApproveChild; alive: boolean; outcome: Outcome; before: ReturnType<typeof freshApproval> }
 
+/** What the centre's key bar names: the form's keys while a field is typed, `d` on a stale screen, else the way back. */
+const centerState = (f: ApprovalForm): 'form' | 'stale' | 'closed' => { const st = f.state().step; return st === 'name' || st === 'hash' ? 'form' : st === 'stale' ? 'stale' : 'closed'; };
+
 const shortOf = (runId: string): string => { const last = runId.split('-').at(-1) ?? ''; return n(last === '' ? runId : last); };
 
 /** Runs until `q` (or Ctrl+C); resolves 0. Signals and errors leave through withTerminal, which gives the terminal back. */
@@ -311,7 +314,7 @@ export async function runDashboard(d: DashDeps): Promise<number> {
       const inFlight = started.findLast((s) => s.runId === runId && (s.outcome.kind === 'started' || (s.alive && s.gate === gate)));
       if (inFlight) {
         form = { f: inFlight.form, runId };
-        ui = { ...rest, screen: 'center', focus: 'approvals', center: { render: (c, h) => inFlight.form.render(c, h, inFlight.outcome) } };
+        ui = { ...rest, screen: 'center', focus: 'approvals', center: { render: (c, h) => inFlight.form.render(c, h, inFlight.outcome), state: () => centerState(inFlight.form) } };
         return;
       }
       const f: ApprovalForm = approvalForm({
@@ -327,7 +330,7 @@ export async function runDashboard(d: DashDeps): Promise<number> {
       });
       f.open();
       form = { f, runId };
-      ui = { ...rest, screen: 'center', focus: 'approvals', center: { render: (c, h) => f.render(c, h, started.find((s) => s.form === f)?.outcome) } };
+      ui = { ...rest, screen: 'center', focus: 'approvals', center: { render: (c, h) => f.render(c, h, started.find((s) => s.form === f)?.outcome), state: () => centerState(f) } };
     };
     const closeCenter = (): void => {
       const f = form?.f;

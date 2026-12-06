@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { repoStore, type RepoStore } from '@taskquoin/store-fs';
 import { createWatcher, type DashboardModel, type DashStatic } from '../src/dashboard-data.ts';
 import { displayWidth } from '../src/i18n/width.ts';
-import { t } from '../src/i18n/index.ts';
+import { setLanguage, t } from '../src/i18n/index.ts';
 import { renderDashboard, layoutMode, initialUi, type UiState } from '../src/tui/components/dashboard-frame.ts';
 import { KEY_TABLE, renderHelp } from '../src/tui/components/help-panel.ts';
 import { caps as mkCaps, CORPUS, FORBIDDEN, LANGS, SGR, withLang } from './support/tui-fixtures.ts';
@@ -278,4 +278,42 @@ test('AC-11: 200 frames at 120 × 40 over a store of 10 000 events: p95 under 5 
   }
   console.log(`frame p95 ${p95.toFixed(3)} ms (max ${times.at(-1)!.toFixed(3)})`);
   assert.ok(p95 < 5, `p95 ${p95}`);
+});
+
+// ---- the key bar at the bottom of every screen, from ONE key table per page (keymap.ts) ----
+
+test('key bars: the squad office and the approval centre have their own, read from the one table; the centre says no key approves', async () => {
+  const { barKeys, helpKeys, KEYMAP } = await import('../src/tui/keymap.ts');
+  const c = mkCaps({ columns: 120, rows: 40, colorDepth: 0 });
+  const m = model('waiting-commit');
+  const office = renderDashboard(m, ui({ squad: true }), c, NOW);
+  assert.match(office.at(-1)!, /^ s back {2}d diff {2}v verify {2}p approvals {2}r runs {2}a agents {2}l log {2}\? help {2}q quit/);
+  const center = (state: 'form' | 'stale' | 'closed') => renderDashboard(m, ui({ screen: 'center', center: { render: (_c, h) => Array<string>(h).fill('x'), state: () => state } }), c, NOW);
+  assert.match(center('form').at(-1)!, /^ Enter send {2}Esc cancel {2,}Approving needs the hash typed: no key approves on its own\.$/);
+  assert.match(center('stale').at(-1)!, /^ d diff {2}q Esc back /);
+  assert.match(center('closed').at(-1)!, /^ q Esc back /);
+  assert.equal(center('form').length, 40); assert.equal(center('form').filter((l) => l === 'x').length, 37, 'the form keeps every row but the top bar, its blank line and the key bar');
+  // one table: the bar of a page only names keys its help lists (the centre has no help: its form owns the keyboard)
+  for (const page of ['main', 'squad', 'viewer'] as const) {
+    const help = new Set(helpKeys(page).map((e) => e.keys));
+    for (const state of [undefined, 'reading', 'searching']) for (const [k] of barKeys(page, c, state)) assert.ok(help.has(k), `${page}: ${k}`);
+    assert.ok(barKeys(page, c, 'reading').some(([k]) => k === '?'), `${page}: help is in the bar`);
+  }
+  assert.deepEqual(barKeys('viewer', c, 'searching').find(([k]) => k === 'n N'), ['n N', 'match']);
+  assert.deepEqual(barKeys('viewer', c, 'reading').find(([k]) => k === 'n N'), ['n N', 'file']);
+  assert.ok(KEYMAP.center.every((e) => e.keys !== '?'), 'no ? in the centre: it would be typed into the field');
+  // narrow: the labels go before the keys, on every page, in every language
+  for (const lang of ['en', 'fr', 'ja', 'ar']) {
+    setLanguage(lang);
+    try {
+      for (const columns of [40, 60, 80, 200]) {
+        const n = mkCaps({ columns, rows: 30, colorDepth: 0 });
+        for (const frame of [renderDashboard(m, ui({ squad: true }), n, NOW), renderDashboard(m, ui({ screen: 'center', center: { render: (_c, h) => Array<string>(h).fill(''), state: () => 'form' } }), n, NOW)]) {
+          assert.ok(displayWidth(frame.at(-1)!) <= columns, `${lang} ${columns}: "${frame.at(-1)}"`);
+        }
+      }
+      const narrow = renderDashboard(m, ui({ squad: true }), mkCaps({ columns: 40, rows: 30, colorDepth: 0 }), NOW).at(-1)!;
+      assert.match(narrow, /^ s d v p r a l \? q/, `${lang}: every key stays when the labels go`);
+    } finally { setLanguage('en'); }
+  }
 });
