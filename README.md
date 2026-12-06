@@ -218,6 +218,8 @@ node scripts/docs-screens/build.mjs <work-dir>   # rebuilds every documentation 
 
 Nothing is written outside the repository; Taskquoin never modifies `~/.claude` or `~/.codex`. The executable
 specification of every command and of the whole chain is in `features/` (`npm run features`).
+Branches, pull requests and releases (one feature per pull request into the month's `release/YYYY.MM`):
+[RELEASING.md](RELEASING.md).
 
 ## License
 
