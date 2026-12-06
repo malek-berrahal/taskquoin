@@ -7,14 +7,16 @@
  *   history, the questions are typed;
  * - the choice prompt: free text asks "Start this run?", Enter alone starts nothing, an Enter pasted with other keys
  *   answers nothing, Esc is No; down then Enter starts the run, whose progress lines precede the gate question; at the
- *   gate "Read" shows the plan, Esc is "Later" and nothing is approved; /approve takes the pasted whole hash in upper
- *   case, signed with git's user.name;
+ *   gate "Read" opens the plan in the reader (q closes it), Esc is "Later" and nothing is approved; /approve, once the
+ *   plan was read to the end, offers a choice whose default is "Later", signed with git's user.name; /diff, then
+ *   /approve takes the code word typed with Enter alone (ADR-0020);
  * - TERM=dumb and TASKQUOIN_PLAIN=1: the same questions asked in lines and answered by typing, no escape at all on a
  *   dumb terminal;
  * - `taskquoin "<request>"` on a repository that is not prepared: init's onboarding first (its questions are choices
  *   whose default commits nothing and accepts nothing), then the console with the request behind the question;
  * - `taskquoin run` at a terminal says the run started and where to follow it, before the progress lines; in a pipe
- *   the lines are as before; `taskquoin approve` without a name asks for it; `taskquoin accept-risk` alone is guided
+ *   the lines are as before; `taskquoin approve` at a terminal asks the name, then opens the reader before any
+ *   question; in a pipe without --expect it refuses in one line, and --expect is unchanged; `taskquoin accept-risk` alone is guided
  *   and records only on the typed word.
  * Every capture holds only the allowed escape sequences (liveBytes) and no lone carriage return.
  * DOES NOT PROVE: how a given terminal emulator draws these bytes.
@@ -121,7 +123,7 @@ test('without the readline hook (TASKQUOIN_NO_ARROW_MENU=1): the menu is drawn b
   inert(r.out);
 });
 
-test('the choice prompt: Enter alone and a pasted Enter start nothing, Esc is No; down + Enter starts the run; at the gate Read shows the plan, Esc is Later; /approve takes the pasted hash', { skip: skipRun }, async () => {
+test('the choice prompt: Enter alone and a pasted Enter start nothing, Esc is No; down + Enter starts the run; at the gate Read opens the reader, Esc is Later; /approve after reading: Later by default, then the plan; /diff then the word', { skip: skipRun }, async () => {
   const w = fresh();
   const p = await open(w, 'console');
   await p.waitFor(/Taskquoin console/);
@@ -149,24 +151,53 @@ test('the choice prompt: Enter alone and a pasted Enter start nothing, Esc is No
   assert.match(ran, /Plan fingerprint, to retype or paste:[^]*?[\nJ][0-9a-f]{12}\n/, 'the gate report ends with the fingerprint alone on its line (the live squad view redraws around it)');
   const runId = w.tq(['status']).out.split(/\s+/)[0]!;
   const pending = JSON.parse(w.tq(['status', runId, '--json']).out).pendingApproval as { gate: string; expectedHash: string };
-  // Read (the option under the cursor) shows the plan, then asks again with the form under the cursor; Esc is Later
+  // Read (the option under the cursor) opens the plan in the reader; q closes it, then the question again with the
+  // form under the cursor; Esc is Later
   mark = p.out.length;
-  p.write('\r'); await p.waitFor(/▸ 2\. Approve…/, { from: mark });
-  assert.match(text(p), /The plan is ready\. What do you want to do\? › Read the plan/);
+  p.write('\r'); await p.waitFor(/Opening the plan in the reader… q closes it\./, { from: mark });
+  await p.waitFor(/Plan · run [0-9a-f]{6}/, { from: mark, timeout: 20_000 });
+  p.write('G'); await sleep(300); p.write('q');
+  await p.waitFor(/▸ 2\. Approve…/, { from: mark, timeout: 20_000 });
+  assert.match(text(p, mark), /✔ plan read to the end/);
   p.write(ESC); await p.waitFor(/What do you want to do\? › Later/, { from: mark });
   assert.equal(JSON.parse(w.tq(['status', runId, '--json']).out).status, 'waiting-approval', 'reading and Later approved nothing');
   // the key bar now names the action that waits
-  await p.waitFor(/\/show plan read {2}\/approve approve/, { from: mark });
-  // /approve alone: the waiting gate, signed with git's name, the fingerprint pasted whole and in upper case
+  await p.waitFor(/\/plan read {2}\/approve approve/, { from: mark });
+  // /approve alone: the waiting gate, signed with git's name; read to the end, so the choice — Enter alone is Later
   mark = p.out.length;
-  p.write('/approve\r'); await p.waitFor(/Fingerprint: /, { from: mark });
-  assert.match(text(p), /Signed with your git name \(you\)/);
-  assert.match(text(p), new RegExp(`\\n${pending.expectedHash.slice(0, 12)}\\n`), 'the fingerprint alone on its line');
-  p.write(pending.expectedHash.toUpperCase() + '\r');
+  p.write('/approve\r'); await p.waitFor(/▸ 1\. Later/, { from: mark });
+  assert.match(text(p, mark), /Signed with your git name \(you\)/);
+  assert.match(text(p, mark), /You read the plan to the end\. Approve it\?/);
+  await sleep(200); p.write('\r'); await p.waitFor(/Approve it\? › Later/, { from: mark });
+  assert.equal(JSON.parse(w.tq(['status', runId, '--json']).out).pendingApproval.gate, 'plan', 'the default approved nothing');
+  // down then Enter alone: the plan is approved with its whole hash
+  mark = p.out.length;
+  p.write('/approve\r'); await p.waitFor(/▸ 1\. Later/, { from: mark });
+  await sleep(200); p.write(DOWN); await p.waitFor(/▸ 2\. Approve the plan/, { from: mark });
+  await sleep(200); p.write('\r');
   await p.waitFor(/The change is ready\. What do you want to do\?/, { from: mark, timeout: 120_000 });
   p.write(ESC); await p.waitFor(/What do you want to do\? › Later/, { from: mark });
-  const after = JSON.parse(w.tq(['status', runId, '--json']).out) as { current: string; pendingApproval: { gate: string } };
-  assert.equal(after.pendingApproval.gate, 'commit', 'the plan was approved by the pasted hash; the commit waits');
+  const after = JSON.parse(w.tq(['status', runId, '--json']).out) as { current: string; pendingApproval: { gate: string; expectedHash: string } };
+  assert.equal(after.pendingApproval.gate, 'commit', 'the plan was approved; the commit waits');
+  // /approve before reading the diff: one sentence, Read or Later — nothing approves
+  mark = p.out.length;
+  p.write('/approve\r'); await p.waitFor(/To approve the change, first read every changed file to the end\./, { from: mark });
+  await p.waitFor(/▸ 1\. Read the diff/, { from: mark });
+  p.write(ESC); await p.waitFor(/› Later/, { from: mark });
+  // /diff: every file to its end (G then n), q; then /approve asks the word, and a paste with its Enter sends nothing
+  mark = p.out.length;
+  p.write('/diff\r'); await p.waitFor(/Diff · run [0-9a-f]{6}/, { from: mark, timeout: 20_000 });
+  for (let i = 0; i < 4; i++) { p.write('G'); await sleep(150); p.write('n'); await sleep(150); }
+  p.write('q'); await p.waitFor(/✔ diff-\d+ read to the end/, { from: mark, timeout: 20_000 });
+  mark = p.out.length;
+  p.write('/approve\r'); await p.waitFor(/Type the word above/, { from: mark });
+  const word = /word: ([a-z]+-[a-z]+)/.exec(text(p, mark))![1]!;
+  assert.match(text(p, mark), new RegExp(`fingerprint ${after.pendingApproval.expectedHash.slice(0, 12)} · word: ${word}`));
+  await sleep(200); p.write(word + '\r'); await p.waitFor(/That Enter came with the text, so nothing was sent/, { from: mark });
+  assert.equal(JSON.parse(w.tq(['status', runId, '--json']).out).pendingApproval?.gate, 'commit', 'a paste never validates');
+  await sleep(200); p.write(word); await sleep(300); p.write('\r');
+  await p.waitFor(/Committed [0-9a-f]+ on /, { from: mark, timeout: 120_000 });
+  assert.equal(JSON.parse(w.tq(['status', runId, '--json']).out).pendingApproval, null, 'approved by the word typed, Enter alone');
   p.write('/quit\r');
   const r = await p.finish();
   assert.equal(r.code, 0);
@@ -252,23 +283,74 @@ test('taskquoin run at a terminal says the run started and where to follow it, b
   assert.match(piped.out, /\n[0-9a-f]{12}\n$/);
 });
 
-test('taskquoin approve at a terminal, no git name and no --as: the name is asked, then the fingerprint; Enter alone cancels', { skip }, async () => {
+test('taskquoin approve at a terminal, no git name and no --as: the name, then the reader before any question; read to the end, the choice whose default is Later', { skip }, async () => {
   const w = fresh();
   w.git('config', '--unset', 'user.name');
   putRun(w.store, RUN(1), stateOf(RUN(1), { status: 'waiting-approval', current: 'approve-plan', artifacts: { plan: artifactOf(w.store, 'plan', 'the plan\n') } }), [eventOf('run.waiting-approval', { node: 'approve-plan' })]);
   const p = await open(w, 'approve');
   await p.waitFor(/Your name \(recorded in the approval\): /);
   p.write('alice\r');
-  await p.waitFor(/Fingerprint \(Enter to cancel\): /);
-  assert.match(noSgr(visible(p.out)), /retype or paste the fingerprint below\.\n[0-9a-f]{12}\n/);
-  p.write('\r');
+  await p.waitFor(/Plan · run ab12c1/, { timeout: 20_000 });
+  assert.match(text(p), /plan waiting for approval/);
+  p.write('q');
+  await p.waitFor(/▸ 1\. Later/, { timeout: 20_000 });
+  assert.match(text(p), /✔ plan read to the end/);
+  assert.match(text(p), /You read the plan to the end\. Approve it\?\n {2}▸ 1\. Later\n {4}2\. Approve the plan/);
+  await sleep(200); p.write('\r');
   const r = await p.finish();
   assert.match(visible(r.out), /Cancelled: nothing was approved\./);
   assert.equal(r.code, 1);
-  // not a terminal: nothing can be asked, the usage line as before
+  assert.equal(JSON.parse(w.tq(['status', RUN(1), '--json']).out).status, 'waiting-approval', 'the default approved nothing');
+  // not a terminal and no --expect: refused in one line that says how, never a wait
   const piped = w.tq(['approve']);
-  assert.equal(piped.code, 2); assert.match(piped.out, /usage: taskquoin approve/);
+  assert.equal(piped.code, 2);
+  assert.match(piped.out, /taskquoin approve needs a terminal to show what you approve\. In a script: taskquoin approve run-20261122T101100-ab12c1 plan --expect <fingerprint> --as <name>/);
   inert(r.out);
+});
+
+test('taskquoin approve at the commit gate: the reader first; not every file read → Read or Later; read to the end → the word, Enter alone approves; --expect in a pipe is unchanged', { skip: skipRun }, async () => {
+  const w = fresh();
+  assert.equal(w.tq(['run', 'Add a sum function']).code, 0);
+  const runId = w.tq(['status']).out.split(/\s+/)[0]!;
+  const plan = JSON.parse(w.tq(['status', runId, '--json']).out).pendingApproval as { gate: string; expectedHash: string };
+  const ok = w.tq(['approve', runId, 'plan', '--expect', plan.expectedHash, '--as', 'alice']); // a script: as before
+  assert.equal(ok.code, 0, ok.out.slice(-600));
+  const commit = JSON.parse(w.tq(['status', runId, '--json']).out).pendingApproval as { gate: string; expectedHash: string };
+  assert.equal(commit.gate, 'commit');
+  const p = await open(w, 'approve');
+  await p.waitFor(/Diff · run [0-9a-f]{6}/, { timeout: 20_000 });
+  p.write('q'); // closed before the end
+  await p.waitFor(/▸ 1\. Read the diff|Type the word above/, { timeout: 20_000 });
+  let mark = 0;
+  if (/▸ 1\. Read the diff/.test(text(p))) {
+    assert.match(text(p), /To approve the change, first read every changed file to the end\./);
+    mark = p.out.length;
+    await sleep(200); p.write('\r'); await p.waitFor(/Diff · run/, { from: mark, timeout: 20_000 });
+    for (let i = 0; i < 4; i++) { p.write('G'); await sleep(150); p.write('n'); await sleep(150); }
+    p.write('q');
+    await p.waitFor(/Type the word above/, { from: mark, timeout: 20_000 });
+  }
+  const word = /word: ([a-z]+-[a-z]+)/.exec(text(p, mark))![1]!;
+  await sleep(200); p.write(word); await sleep(300); p.write('\r');
+  const r = await p.finish(120_000);
+  assert.equal(r.code, 0, text(p).slice(-800));
+  assert.equal(JSON.parse(w.tq(['status', runId, '--json']).out).pendingApproval, null, 'approved by the word');
+  inert(r.out);
+});
+
+test('taskquoin view: the reader full screen, then one line that says what was read; in a pipe the plain text', { skip }, async () => {
+  const w = fresh();
+  putRun(w.store, RUN(1), stateOf(RUN(1), { status: 'waiting-approval', current: 'approve-plan', artifacts: { plan: artifactOf(w.store, 'plan', 'the plan\n'), challenge: artifactOf(w.store, 'challenge', 'fine\n') } }), [eventOf('run.waiting-approval', { node: 'approve-plan' })]);
+  const p = await open(w, 'view');
+  await p.waitFor(/Plan · run ab12c1/, { timeout: 20_000 });
+  p.write('q');
+  const r = await p.finish();
+  assert.equal(r.code, 0);
+  assert.match(text(p), /✔ plan read to the end\n/);
+  inert(r.out);
+  const piped = w.tq(['view', RUN(1), 'plan']);
+  assert.equal(piped.code, 0);
+  assert.match(piped.out, /Showing plan as plain text: the reader needs a terminal of at least 40 × 12\.[^]*the plan/);
 });
 
 test('taskquoin accept-risk alone at a terminal is guided: plain words, defaults, and it records only on the typed word', { skip }, async () => {

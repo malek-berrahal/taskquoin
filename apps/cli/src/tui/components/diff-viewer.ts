@@ -25,7 +25,21 @@ export interface ViewerState {
   readToEnd: boolean[]; artifact: string; sha: string; binding?: { hash: string; current: boolean };
   /** The document area's inner width, set by `sized`; only wrapping needs it to know which lines are on screen. */
   width?: number;
+  seen?: Map<number, Set<number>>;
+  rowOffset?: number;
+  partial?: Map<number, Map<number, Set<number>>>;
   notice?: string;
+  /** The first documents that ARE the artifact; absent: all of them. Only those count for "read to the end". */
+  required?: number;
+  /** Whose keys the footer names: the dashboard's viewer, or the reader opened by `/plan`, `/diff` and `taskquoin view`. */
+  page?: 'viewer' | 'reader';
+}
+
+/** How much of the artifact was read to the end: `[read, total]` over its own documents, and whether that is all of them. */
+export function readProgress(v: ViewerState): { readToEnd: boolean; files: [number, number] } {
+  const total = Math.max(0, Math.min(v.required ?? v.docs.length, v.docs.length));
+  const read = v.readToEnd.slice(0, total).filter(Boolean).length;
+  return { readToEnd: total > 0 && read === total, files: [read, total] };
 }
 
 export const MAX_LINES = 100_000;
@@ -234,10 +248,54 @@ function linesOnScreen(v: ViewerState, rows: number): number {
   return Math.max(k, Math.min(1, doc.lines.length - v.top));
 }
 
+const lineWidth = (doc: Doc, line: DocLine, width: number): number =>
+  Math.max(1, width - (line.kind === 'meta' || line.kind === 'hunk' ? 2 : gutterW(doc)));
+const visualRows = (doc: Doc, line: DocLine, width: number): string[] => wrapRows(line.text, lineWidth(doc, line, width));
+
+/** Counts rows of the document that actually make it onto a frame. */
+export function recordFrame(v: ViewerState, height: number): ViewerState {
+  if (!v.binding) return settle(v, height);
+  const doc = cur(v);
+  if (!doc || v.width === undefined || v.readToEnd[v.file]) return v;
+  const seen = v.seen ?? new Map<number, Set<number>>();
+  const file = seen.get(v.file) ?? new Set<number>();
+  seen.set(v.file, file);
+  const partial = v.partial ?? new Map<number, Map<number, Set<number>>>();
+  const fragments = partial.get(v.file) ?? new Map<number, Set<number>>();
+  partial.set(v.file, fragments);
+  let remaining = rowsFor(doc, height);
+  for (let i = v.top; i < doc.lines.length && remaining > 0; i++) {
+    const line = doc.lines[i]!;
+    const width = lineWidth(doc, line, v.width);
+    const segments = v.wrap ? visualRows(doc, line, v.width) : [line.text];
+    const start = i === v.top ? v.rowOffset ?? 0 : 0;
+    const end = Math.min(segments.length, start + remaining);
+    remaining -= end - start;
+    if (file.has(i)) continue;
+    if (start === 0 && end === segments.length && segments.every((row) => displayWidth(row) <= width)) {
+      file.add(i);
+      fragments.delete(i);
+    } else if (v.wrap) {
+      const shown = fragments.get(i) ?? new Set<number>();
+      for (let row = start; row < end; row++) if (displayWidth(segments[row]!) <= width) shown.add(row);
+      if (shown.size === segments.length) {
+        file.add(i);
+        fragments.delete(i);
+      } else {
+        fragments.set(i, shown);
+      }
+    }
+  }
+  if (file.size !== doc.lines.length) return { ...v, seen, partial };
+  const readToEnd = v.readToEnd.slice();
+  readToEnd[v.file] = true;
+  return { ...v, seen, partial, readToEnd };
+}
+
 /** Marks as read to the end every document whose last line is on screen now. `height` as in `viewerKey`. */
 export function settle(v: ViewerState, height: number): ViewerState {
   const doc = cur(v);
-  if (!doc || v.readToEnd[v.file]) return v;
+  if (!doc || v.binding || v.readToEnd[v.file]) return v;
   if (v.top + linesOnScreen(v, rowsFor(doc, height)) < doc.lines.length) return v;
   const readToEnd = v.readToEnd.slice();
   readToEnd[v.file] = true;
@@ -245,10 +303,11 @@ export function settle(v: ViewerState, height: number): ViewerState {
 }
 
 /** The viewer for freshly loaded documents; the first screen counts as seen. */
-export function openViewer(o: { title: string; docs: Doc[]; artifact: string; sha: string; binding?: string }, height: number): ViewerState {
+export function openViewer(o: { title: string; docs: Doc[]; artifact: string; sha: string; binding?: string; required?: number; page?: 'viewer' | 'reader' }, height: number): ViewerState {
   const v: ViewerState = {
-    title: o.title, docs: o.docs, file: 0, top: 0, wrap: false, readToEnd: o.docs.map(() => false), artifact: o.artifact, sha: o.sha,
+    title: o.title, docs: o.docs, file: 0, top: 0, wrap: o.binding !== undefined, readToEnd: o.docs.map(() => false), artifact: o.artifact, sha: o.sha,
     ...(o.binding !== undefined ? { binding: { hash: o.binding, current: true } } : {}),
+    ...(o.required !== undefined ? { required: o.required } : {}), ...(o.page !== undefined ? { page: o.page } : {}),
   };
   return settle(v, height);
 }
@@ -256,7 +315,7 @@ export function openViewer(o: { title: string; docs: Doc[]; artifact: string; sh
 /** Records the document area's width (wrapping needs it to know what is on screen). */
 export function sized(v: ViewerState, caps: Caps, height: number): ViewerState {
   const g = geometry(caps, height);
-  return v.width === g.width ? v : settle({ ...v, width: g.width }, g.rows);
+  return v.width === g.width ? v : settle({ ...v, width: g.width, rowOffset: 0, partial: new Map() }, g.rows);
 }
 
 function findHits(docs: Doc[], query: string): { file: number; line: number }[] {
@@ -278,7 +337,7 @@ function toHit(v: ViewerState, at: number, height: number): ViewerState {
   const doc = v.docs[hit.file]!, rows = rowsFor(doc, height);
   const inView = hit.file === v.file && hit.line >= v.top && hit.line < v.top + rows;
   const top = inView ? v.top : clamp(hit.line - Math.floor(rows / 3), 0, Math.max(0, doc.lines.length - rows));
-  return { ...v, file: hit.file, top, search: { ...s, at } };
+  return { ...v, file: hit.file, top, rowOffset: 0, search: { ...s, at } };
 }
 
 function typed(v: ViewerState, query: string, height: number): ViewerState {
@@ -317,16 +376,26 @@ function oneKey(v: ViewerState, key: Key, height: number): { v: ViewerState; clo
     }
     return { v };
   }
-  const to = (top: number): { v: ViewerState } => ({ v: { ...v, top: clamp(top, 0, maxTop) } });
-  const file = (f: number): { v: ViewerState } => (f < 0 || f >= v.docs.length || f === v.file ? { v } : { v: { ...v, file: f, top: 0 } });
+  const to = (top: number): { v: ViewerState } => ({ v: { ...v, top: clamp(top, 0, maxTop), rowOffset: 0 } });
+  const file = (f: number): { v: ViewerState } => (f < 0 || f >= v.docs.length || f === v.file ? { v } : { v: { ...v, file: f, top: 0, rowOffset: 0 } });
+  const move = (delta: number): { v: ViewerState } => {
+    const width = v.width;
+    if (!v.binding || !v.wrap || width === undefined || !doc?.lines.length) return to(v.top + delta);
+    let top = v.top;
+    let rowOffset = (v.rowOffset ?? 0) + delta;
+    const length = (i: number): number => visualRows(doc, doc.lines[i]!, width).length;
+    while (rowOffset < 0 && top > 0) rowOffset += length(--top);
+    while (rowOffset >= length(top) && top + 1 < doc.lines.length) rowOffset -= length(top++);
+    return { v: { ...v, top, rowOffset: clamp(rowOffset, 0, length(top) - 1) } };
+  };
   switch (key.name) {
     case 'esc':
       if (s) { const { search: _s, ...rest } = v; return { v: rest }; }
       return { v, close: true };
-    case 'down': return to(v.top + 1);
-    case 'up': return to(v.top - 1);
-    case 'pagedown': return to(v.top + Math.max(1, rows - 1));
-    case 'pageup': return to(v.top - Math.max(1, rows - 1));
+    case 'down': return move(1);
+    case 'up': return move(-1);
+    case 'pagedown': return move(Math.max(1, rows - 1));
+    case 'pageup': return move(-Math.max(1, rows - 1));
     case 'home': return to(0);
     case 'end': return to(maxTop);
     case 'char': break;
@@ -334,11 +403,11 @@ function oneKey(v: ViewerState, key: Key, height: number): { v: ViewerState; clo
   }
   switch (key.ch) {
     case 'q': return { v, close: true };
-    case 'j': return to(v.top + 1);
-    case 'k': return to(v.top - 1);
+    case 'j': return move(1);
+    case 'k': return move(-1);
     case 'g': return to(0);
     case 'G': return to(maxTop);
-    case 'w': return { v: { ...v, wrap: !v.wrap } };
+    case 'w': return { v: { ...v, wrap: !v.wrap, rowOffset: 0 } };
     case '/': return { v: { ...v, search: { query: '', typing: true, hits: [], at: 0 } } };
     case 'n': case 'N': {
       const fwd = key.ch === 'n';
@@ -388,14 +457,15 @@ function lineRows(v: ViewerState, doc: Doc, caps: Caps, rows: number, width: num
     if (caps.charset !== 'utf8' && doc.binary && L.kind === 'meta' && text === t('dashboard.viewer.binary')) text = text.replace('—', '-');
     const here = hit !== undefined && hit.file === v.file && hit.line === i;
     const cursor = here ? mark('cursor', caps) : ' ';
+    const offset = i === v.top ? v.rowOffset ?? 0 : 0;
     if (L.kind === 'hunk' || L.kind === 'meta') {
       const body = v.wrap ? wrapRows(tx(text, caps), width - 2) : [cutLine(tx(text, caps), width - 2, caps)];
-      body.forEach((seg, k) => { if (out.length < rows) out.push(pad(`${k === 0 ? cursor : ' '} ${L.kind === 'hunk' ? paint('cyan', seg, caps) : paint('muted', seg, caps)}`, width)); });
+      body.forEach((seg, k) => { if (k >= offset && out.length < rows) out.push(pad(`${k === 0 ? cursor : ' '} ${L.kind === 'hunk' ? paint('cyan', seg, caps) : paint('muted', seg, caps)}`, width)); });
       continue;
     }
     const segs = v.wrap ? wrapRows(text, tw) : [cutLine(text, tw, caps)];
     segs.forEach((seg, k) => {
-      if (out.length >= rows) return;
+      if (k < offset || out.length >= rows) return;
       const lead = k === 0 ? cursor : ' ';
       const gutter = num ? `${lead} ${k === 0 ? n(L.new) : n(undefined)} ` : `${lead} ${k === 0 ? n(L.old) : n(undefined)} ${k === 0 ? n(L.new) : n(undefined)} ${k === 0 ? sign(L.kind) : ' '} `;
       const g = paint('muted', gutter, caps);
@@ -419,8 +489,8 @@ function header(v: ViewerState, caps: Caps): string {
   let bind = '';
   if (v.binding && room > displayWidth(sep(caps))) {
     const word = v.binding.current
-      ? `${t('dashboard.viewer.waiting', { hash: neutralize(v.binding.hash.slice(0, 12), { singleLine: true }).text })} ${glyph('done', caps)} ${t('dashboard.viewer.current')}`
-      : `${glyph('failed', caps)} ${t('dashboard.viewer.stale')}`;
+      ? `${t(v.artifact === 'plan' ? 'reading.viewer.waitingPlan' : 'dashboard.viewer.waiting', { hash: neutralize(v.binding.hash.slice(0, 12), { singleLine: true }).text })} ${glyph('done', caps)} ${t('dashboard.viewer.current')}`
+      : `${glyph('failed', caps)} ${t(v.page === 'reader' ? 'reading.viewer.stale' : 'dashboard.viewer.stale')}`;
     const shown = cut(tx(word, caps), room - displayWidth(sep(caps)), ellipsis(caps));
     bind = sep(caps) + paint(v.binding.current ? 'green' : 'red', shown, caps);
   }
@@ -431,7 +501,7 @@ function header(v: ViewerState, caps: Caps): string {
 
 function footer(v: ViewerState, caps: Caps): string {
   const s = v.search;
-  const keys = barKeys('viewer', caps, s ? 'searching' : 'reading');
+  const keys = barKeys(v.page ?? 'viewer', caps, s ? 'searching' : 'reading');
   let right = '';
   if (v.notice) right = tx(v.notice, caps);
   else if (s) {
@@ -456,9 +526,9 @@ function filesBody(v: ViewerState, width: number, rows: number, caps: Caps): str
     out.push(paint(d.marked > 0 ? 'red' : 'muted', lead, caps) + (i === v.file ? bold(name, caps) : name) + (c === '' ? '' : gap + paint('muted', c, caps)));
   }
   const a = v.docs.reduce((x, d) => x + d.added, 0), r = v.docs.reduce((x, d) => x + d.removed, 0);
-  const read = v.readToEnd.filter(Boolean).length;
+  const [read, total] = readProgress(v).files;
   out.push('', paint('muted', cut(`${tn('dashboard.viewer.filesCount', v.docs.length)}${a + r > 0 ? sep(caps) + counts(a, r, caps) : ''}`, width, ellipsis(caps)), caps), '');
-  out.push(cut(tx(t('dashboard.viewer.readCount', { k: read, n: v.docs.length }), caps), width, ellipsis(caps)));
+  out.push(cut(tx(t('dashboard.viewer.readCount', { k: read, n: total }), caps), width, ellipsis(caps)));
   out.push(paint(v.readToEnd[v.file] ? 'green' : 'muted', cut(t(v.readToEnd[v.file] ? 'dashboard.viewer.toEndYes' : 'dashboard.viewer.toEndNo'), width, ellipsis(caps)), caps));
   return out;
 }

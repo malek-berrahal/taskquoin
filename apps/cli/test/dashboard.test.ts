@@ -188,7 +188,8 @@ function start(store: RepoStore, o: Partial<DashDeps> & { columns?: number; rows
     clearInterval: ((h: Parameters<typeof clearInterval>[0]) => { counts.cleared++; live.handles.delete(h as ReturnType<typeof setInterval>); clearInterval(h); }) as typeof clearInterval,
   };
   const { columns: _c, rows: _r, ...rest } = o;
-  const done = runDashboard({ tty, signals: sig, store, fixed, caps: (size) => mkCaps({ ...size }), timers, ...rest });
+  let ms = 0; // the approval form's key guards: each reading 100 ms later, so every test key comes alone and after the settle time
+  const done = runDashboard({ tty, signals: sig, store, fixed, caps: (size) => mkCaps({ ...size }), timers, clock: () => (ms += 100), ...rest });
   void done.finally(() => { live.settled = true; });
   return { tty, sig, done, counts };
 }
@@ -587,29 +588,37 @@ function fakeApprove(o: { log?: string } = {}) {
   }) as unknown as typeof import('node:child_process').spawn;
   return { approve: { node: process.execPath, entry: '/opt/taskquoin/main.ts', cwd: root, env: {}, spawn }, calls, kids };
 }
-/** A run waiting at the commit gate for TREE. */
-const commitGate = (store: RepoStore): string => {
-  put(store, ID(1), state(ID(1), { status: 'waiting-approval', current: 'approve-commit', attempts: 1, reviewedTree: TREE,
+/** One file changed: the first screen of the viewer shows it to its last line (read to the end). */
+const ONE_FILE = ['diff --git a/a.js b/a.js', '--- a/a.js', '+++ b/a.js', '@@ -1 +1 @@', '-old', '+new', ''].join('\n');
+/** A run waiting at the commit gate for TREE, its diff-1 there to read. */
+const commitGate = (store: RepoStore, id = ID(1)): string => {
+  put(store, id, state(id, { status: 'waiting-approval', current: 'approve-commit', attempts: 1, reviewedTree: TREE, artifacts: { 'diff-1': art(store, 'diff-1', ONE_FILE) },
     history: [{ node: 'recall', outcome: 'ok', at: at(1) }, { node: 'review', outcome: 'review:APPROVE', at: at(2) }, { node: 'approve-commit', outcome: 'waiting-approval', at: at(3) }] }), [ev('run.waiting-approval', { node: 'approve-commit' })]);
-  return ID(1);
+  return id;
 };
 const tick = (): Promise<void> => new Promise((r) => setImmediate(r));
 const typeIn = (tty: FakeTty, s: string): void => { for (const ch of s) send(tty, ch); };
-/** p, the name (one chunk), Enter, the 12 characters key by key, Enter. */
-const approveKeys = (tty: FakeTty, hash = TREE.slice(0, 12)): void => { send(tty, 'p'); send(tty, 'alice'); send(tty, '\r'); typeIn(tty, hash); send(tty, '\r'); };
+/** d (the diff, read to the end on its first screen), p, the name (one chunk), Enter, the 12 characters key by key, Enter. */
+const approveKeys = (tty: FakeTty, hash = TREE.slice(0, 12)): void => { send(tty, 'd'); send(tty, 'p'); send(tty, 'alice'); send(tty, '\r'); typeIn(tty, hash); send(tty, '\r'); };
 const recordApproval = (store: RepoStore, id: string, as = 'alice (via taskquoin dashboard)'): void => {
   appendFileSync(join(store.runs, id, 'events.jsonl'), JSON.stringify({ type: 'approval', node: 'approve-commit', approvedBy: as, binding: TREE, ts: '2026-11-22T10:33:05.000Z' }) + '\n');
   const st = JSON.parse(readFileSync(join(store.runs, id, 'state.json'), 'utf8'));
   writeFileSync(join(store.runs, id, 'state.json'), JSON.stringify({ ...st, status: 'running', approvals: { 'approve-commit': { approvedBy: as, binding: TREE, at: '2026-11-22T10:33:05.000Z' } } }));
 };
 
-test('p, the name, the 12 characters key by key and Enter: one `taskquoin approve`, with what was typed; the store\'s approval → ✔ approved and the pid', async (t) => {
+test('p before reading: the centre says what to read and d opens it; read to the end, p, the name, the 12 characters and Enter: one `taskquoin approve` with the whole hash; the store\'s approval → ✔ approved and the pid', async (t) => {
   t.after(() => mock.timers.reset());
   mock.timers.enable({ apis: ['setInterval'] });
   const { store } = mk(); const id = commitGate(store);
   const f = fakeApprove();
   const s = start(store, { approve: f.approve });
   assert.match(screenText(s.tty), /→ p opens the approval center/);
+  send(s.tty, 'p');
+  assert.match(lastFrame(s.tty, 0).replace(/\s+/g, ' '), /To approve the change, first read every changed file to the end/);
+  typeIn(s.tty, TREE.slice(0, 12)); send(s.tty, '\r');
+  assert.equal(f.calls.length, 0, 'nothing is typed into an unread form; Enter leaves it');
+  send(s.tty, 'p'); send(s.tty, 'd');
+  assert.match(lastFrame(s.tty, 0), /Diff · run/, 'd opens the diff');
   send(s.tty, 'p');
   let n = s.tty.writes.length;
   assert.match(lastFrame(s.tty, 0), /Approval center/);
@@ -618,7 +627,7 @@ test('p, the name, the 12 characters key by key and Enter: one `taskquoin approv
   typeIn(s.tty, TREE.slice(0, 12));
   assert.equal(f.calls.length, 0, 'no key approved on its own');
   send(s.tty, '\r');
-  assert.deepEqual(f.calls, [['/opt/taskquoin/main.ts', 'approve', id, 'commit', '--expect=9c1e04b7aa31', '--as=alice (via taskquoin dashboard)']]);
+  assert.deepEqual(f.calls, [['/opt/taskquoin/main.ts', 'approve', id, 'commit', `--expect=${TREE}`, '--as=alice (via taskquoin dashboard)']]);
   assert.match(lastFrame(s.tty, n), /◉ taskquoin approve started \(pid 4001\) — waiting for it to record the approval/);
   assert.ok(!/✔ approved/.test(lastFrame(s.tty, n)), 'started is not approved');
   send(s.tty, '\r');
@@ -692,7 +701,7 @@ test('the tree changing while the hash is typed: ✖ changed on the next poll, t
   const { store } = mk(); const id = commitGate(store);
   const f = fakeApprove();
   const s = start(store, { approve: f.approve, columns: 130, rows: 40 });
-  send(s.tty, 'p'); send(s.tty, 'alice'); send(s.tty, '\r'); typeIn(s.tty, TREE.slice(0, 11));
+  send(s.tty, 'd'); send(s.tty, 'p'); send(s.tty, 'alice'); send(s.tty, '\r'); typeIn(s.tty, TREE.slice(0, 11));
   const st = JSON.parse(readFileSync(join(store.runs, id, 'state.json'), 'utf8'));
   writeFileSync(join(store.runs, id, 'state.json'), JSON.stringify({ ...st, reviewedTree: '77d0e2c41f95' + 'a'.repeat(28) }));
   let n = s.tty.writes.length;
@@ -711,7 +720,7 @@ test('Review Focus 5: shrunk below 40 × 12 with half a hash typed, keys pressed
   const { store } = mk(); commitGate(store);
   const f = fakeApprove();
   const s = start(store, { approve: f.approve, columns: 100, rows: 30 });
-  send(s.tty, 'p'); send(s.tty, 'alice'); send(s.tty, '\r'); typeIn(s.tty, '9c1e04');
+  send(s.tty, 'd'); send(s.tty, 'p'); send(s.tty, 'alice'); send(s.tty, '\r'); typeIn(s.tty, '9c1e04');
   s.tty.dims = { columns: 36, rows: 10 };
   for (const r of [...s.tty.resizeHandlers]) r();
   assert.match(clean(s.tty.writes.at(-1)!).replace(/\s+/g, ' '), /needs 40 × 12/);
@@ -723,7 +732,7 @@ test('Review Focus 5: shrunk below 40 × 12 with half a hash typed, keys pressed
   const big = s.tty.writes.slice(n);
   assert.equal(big.length, 1);
   assert.deepEqual(rowsWritten(big[0]!), Array.from({ length: 30 }, (_, i) => i + 1), 'every row, once');
-  assert.match(clean(big[0]!), /Retype the hash to approve: 9c1e04█/);
+  assert.match(clean(big[0]!), /Type the word: 9c1e04█/);
   assert.equal(f.calls.length, 0);
   send(s.tty, '\x03'); // Ctrl+C cancels the form
   assert.match(screenText(s.tty), /Cancelled: nothing was approved/);
@@ -855,14 +864,12 @@ test('I5: p while the first approval is still starting shows that approval and s
 test('I5: an approval recorded by an earlier process is reported, even after a later process (another run) was refused', async (t) => {
   t.after(() => mock.timers.reset());
   mock.timers.enable({ apis: ['setInterval'] });
-  const { store } = mk(); const older = commitGate(store), newer = ID(2);
-  put(store, newer, state(newer, { status: 'waiting-approval', current: 'approve-commit', attempts: 1, reviewedTree: TREE,
-    history: [{ node: 'recall', outcome: 'ok', at: at(1) }, { node: 'review', outcome: 'review:APPROVE', at: at(2) }, { node: 'approve-commit', outcome: 'waiting-approval', at: at(3) }] }), [ev('run.waiting-approval', { node: 'approve-commit' })]);
+  const { store } = mk(); const older = commitGate(store), newer = commitGate(store, ID(2));
   const f = fakeApprove();
   const s = start(store, { approve: f.approve, columns: 200 }); // the footer holds the whole outcome line
   approveKeys(s.tty); // the newest waiting run: process 4001
   send(s.tty, '\x1b'); send(s.tty, 'r'); send(s.tty, 'j'); // the older run
-  send(s.tty, 'p'); typeIn(s.tty, TREE.slice(0, 12)); send(s.tty, '\r'); // the name is kept: process 4002
+  send(s.tty, 'd'); send(s.tty, 'p'); typeIn(s.tty, TREE.slice(0, 12)); send(s.tty, '\r'); // read there too; the name is kept: process 4002
   assert.deepEqual(f.calls.map((c) => c[2]), [newer, older]);
   send(s.tty, '\x1b');
   f.kids[1]!.emit('exit', 1, null); await tick();

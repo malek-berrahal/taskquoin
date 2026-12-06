@@ -1,9 +1,13 @@
 /**
- * PROVES (skill rule 1, testing.md T4, AC-5/AC-6): no single key of the keyboard approves, in any step; an Enter inside
- * a pasted chunk or a chunk of several keys never submits; keys typed before the form was on screen are dropped; the
- * binding is re-read after the last keystroke and a change refuses (`stale`, "changed since it was shown"); retyping
- * the shown 12 characters calls the existing approve path exactly once with what was typed and
- * `<name> (via taskquoin dashboard)`; the name is asked first when the session has none, trimmed, capped at 64,
+ * PROVES (skill rule 1, testing.md T4, AC-5/AC-6, ADR-0020): no single key of the keyboard approves, in any step; the
+ * form opens on `unread` until the gate's artifact was read to the end in this session FOR THE HASH THAT WAITS (read
+ * for another hash: `changed`), and no key sequence approves from there; an Enter inside a pasted chunk or a chunk of
+ * several keys never submits, nor one that came within 50 ms of the chunk before it; keys typed before the form (or
+ * in the first 60 ms of a step) are dropped; Esc + Enter in one chunk cancels; the binding is re-read after the last
+ * keystroke and a change refuses (`stale`, "changed since it was shown"); the commit's code word (or 12 to 64
+ * characters that begin the hash) calls the existing approve path exactly once with the WHOLE hash and
+ * `<name> (via taskquoin dashboard)`; the plan's choice starts on "Later" (Enter = nothing) and "Approve the plan" +
+ * a lone Enter approves the whole hash; the name is asked first when the session has none, trimmed, capped at 64,
  * `/…` and controls refused, an empty one cancels, `onName` once; a mismatch clears the field; Esc and Ctrl+C cancel
  * while typing ("nothing was approved") but after `sent` they change nothing; a gate approved since the last poll opens
  * as `not-waiting` with no field. The renderer: exactly `height` lines within the columns at 40..200 in en/fr/ja/ar
@@ -14,7 +18,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RunView, StepId } from '@taskquoin/application';
-import { approvalForm, HASH_LEN, NAME_MAX, type CenterContext, type FormStep, type Pending } from '../src/dashboard-approve.ts';
+import { approvalForm, FIELD_MAX, NAME_MAX, type CenterContext, type FormStep, type Pending } from '../src/dashboard-approve.ts';
+import { codeWord } from '../src/code-word.ts';
 import { renderApprovalCenter } from '../src/tui/components/approval-center.ts';
 import { displayWidth } from '../src/i18n/width.ts';
 import { caps, CORPUS, FORBIDDEN, LANGS, SGR, withLang } from './support/tui-fixtures.ts';
@@ -40,21 +45,30 @@ function view(gate: 'plan' | 'commit' = 'commit', o: { binding?: string; reason?
 
 const ctxOf = (o: Partial<CenterContext> = {}): CenterContext => ({ view: view(), request: 'rate-limit the /login route', read: new Set(['diff-2']), acceptedRisks: [], waiting: 1, ...o });
 
-function harness(o: { binding?: string; approver?: string | null; gate?: 'plan' | 'commit'; ctx?: Partial<CenterContext> } = {}) {
+/**
+ * A form whose artifact was read to the end for the hash that waits (`unread: true`: not read). The guards' clock moves
+ * 100 ms per reading: every chunk comes after the settle time and apart from the one before (`ms` sets the step).
+ */
+function harness(o: { binding?: string; approver?: string | null; gate?: 'plan' | 'commit'; ctx?: Partial<CenterContext>; unread?: boolean } = {}) {
   const calls: unknown[][] = [];
   const names: string[] = [];
   const gate = o.gate ?? 'commit';
-  let current: Pending | undefined = { gate, binding: o.binding ?? TREE, at: '2026-11-22T10:31:44.000Z' };
+  let current: Pending | undefined = { gate, binding: o.binding ?? (gate === 'plan' ? PLAN : TREE), at: '2026-11-22T10:31:44.000Z' };
+  let mark: string | undefined = o.unread ? undefined : current.binding;
   let clock = Date.parse('2026-11-22T10:33:02.000Z');
+  let ms = 0, step = 100;
   const form = approvalForm({
     runId: 'ab12cd', gate, ...(o.approver === null ? {} : { approver: o.approver ?? 'alice' }),
     pending: () => current,
+    readMark: () => mark,
     approve: async (...a: unknown[]) => { calls.push(a); return 0; },
     onName: (n) => { names.push(n); },
     context: () => ctxOf({ view: view(gate), ...o.ctx }),
     now: () => new Date(clock += 1000),
+    clock: () => (ms += step),
   });
-  return { form, calls, names, change: (b: string) => { current = { gate, binding: b, at: '2026-11-22T10:32:58.000Z' }; }, gone: () => { current = undefined; }, other: (p: Pending) => { current = p; } };
+  return { form, calls, names, change: (b: string) => { current = { gate, binding: b, at: '2026-11-22T10:32:58.000Z' }; }, gone: () => { current = undefined; }, other: (p: Pending) => { current = p; },
+    read: (b: string | undefined) => { mark = b; }, pace: (n: number) => { step = n; } };
 }
 const typeKeys = async (form: ReturnType<typeof harness>['form'], s: string): Promise<void> => { for (const k of s) await form.key(k); };
 const text = (lines: string[]): string => lines.join('\n').replace(SGR, '');
@@ -98,10 +112,78 @@ test('T4: the binding is re-read after the last keystroke', async () => {
   assert.equal(form.state().step, 'stale');
 });
 
-test('T4: retyping the shown hash approves exactly once, through the existing function', async () => {
+test('ADR-0020: not read to the end → `unread`; no key sequence approves from there; read for another hash → `changed`', async () => {
+  const u = harness({ unread: true }); u.form.open();
+  assert.deepEqual(u.form.state(), { step: 'unread' });
+  const shown = flat(u.form.render(caps({ columns: 120, rows: 40 })));
+  assert.match(shown, /To approve the change, first read every changed file to the end/);
+  assert.match(shown, /d Read the diff Esc Later/);
+  for (const k of [...ALL_KEYS, '9c1e04b7aa31', codeWord(TREE), TREE, '\r', 'p', 'y']) { await u.form.key(k); await u.form.key('\r'); }
+  assert.equal(u.calls.length, 0, 'nothing typed into an unread form approves');
+  assert.equal(u.form.state().step, 'unread', 'the form takes no key there: d and Esc belong to the loop');
+  const p = harness({ unread: true, gate: 'plan' }); p.form.open();
+  for (const k of ['\x1b[B', '2', '\r', 'j', '\r']) await p.form.key(k);
+  assert.equal(p.calls.length, 0);
+  assert.match(flat(p.form.render(caps({ columns: 120, rows: 40 }))), /To approve the plan, first read it to the end/);
+  const c = harness(); c.read('77d0e2c41f95aa00000000000000000000000000'); c.form.open();
+  assert.deepEqual(c.form.state(), { step: 'unread', changed: true });
+  assert.match(flat(c.form.render(caps({ columns: 120, rows: 40 }))), /The code changed since you read it: read it again\. Nothing was approved\./);
+  // a reading bound to another hash, met after the last keystroke, refuses too
+  const late = harness(); late.form.open(); await typeKeys(late.form, codeWord(TREE)); late.read('7'.repeat(40)); await late.form.key('\r');
+  assert.equal(late.form.state().step, 'stale'); assert.equal(late.calls.length, 0);
+});
+
+test('ADR-0020: the commit\'s code word approves; case, spaces and a space for the hyphen are forgiven; another word refuses', async () => {
+  const w = harness(); w.form.open();
+  assert.match(flat(w.form.render(caps({ columns: 120, rows: 40 }))), new RegExp(`fingerprint 9c1e04b7aa31 · word: ${codeWord(TREE).replace('-', ' ')}`));
+  await typeKeys(w.form, ` ${codeWord(TREE).toUpperCase().replace('-', ' ')} `); await w.form.key('\r');
+  assert.deepEqual(w.calls, [['ab12cd', 'commit', TREE, 'alice (via taskquoin dashboard)']]);
+  const x = harness(); x.form.open();
+  await typeKeys(x.form, codeWord('0'.repeat(40))); await x.form.key('\r');
+  assert.equal(x.calls.length, 0);
+  assert.equal((x.form.state() as Extract<FormStep, { step: 'hash' }>).error, 'mismatch');
+});
+
+test('ADR-0020: the plan\'s choice — "Later" first (Enter = nothing), a digit only moves, "Approve the plan" + a lone Enter approves the whole hash', async () => {
+  const later = harness({ gate: 'plan' }); later.form.open();
+  assert.deepEqual({ ...later.form.state(), shown: undefined }, { step: 'choice', shown: undefined, at: 0 });
+  assert.match(flat(later.form.render(caps({ columns: 120, rows: 40 }))), /You read the plan to the end\. Approve it\? ▸ 1\. Later 2\. Approve the plan/);
+  await later.form.key('\r');
+  assert.equal(later.form.state().step, 'cancelled'); assert.equal(later.calls.length, 0);
+  const digit = harness({ gate: 'plan' }); digit.form.open();
+  await digit.form.key('2');
+  assert.equal((digit.form.state() as Extract<FormStep, { step: 'choice' }>).at, 1);
+  assert.equal(digit.calls.length, 0, 'a digit moves, it never validates');
+  await digit.form.key('2\r'); await digit.form.key('\x1b[B\r');
+  assert.equal(digit.calls.length, 0, 'an Enter in a chunk of several keys never validates');
+  await digit.form.key('\x1b\r');
+  assert.equal(digit.form.state().step, 'cancelled', 'Esc + Enter in one chunk cancels'); assert.equal(digit.calls.length, 0);
+  const yes = harness({ gate: 'plan' }); yes.form.open();
+  await yes.form.key('\x1b[B'); await yes.form.key('\r');
+  assert.deepEqual(yes.calls, [['ab12cd', 'plan', PLAN, 'alice (via taskquoin dashboard)']]);
+  const moved = harness({ gate: 'plan' }); moved.form.open(); await moved.form.key('\x1b[B'); moved.change('cd'.repeat(32)); await moved.form.key('\r');
+  assert.equal(moved.form.state().step, 'stale', 'the plan changed after the last key: refused'); assert.equal(moved.calls.length, 0);
+});
+
+test('ADR-0020 guards: a chunk in the first 60 ms of a step is dropped; an Enter within 50 ms of the chunk before it never submits', async () => {
+  const h = harness(); h.pace(10); h.form.open();
+  await h.form.key('9'); // 10 ms after the step was shown: typed before it
+  assert.equal((h.form.state() as Extract<FormStep, { step: 'hash' }>).text, '');
+  h.pace(100); await typeKeys(h.form, '9c1e04b7aa31');
+  h.pace(20); await h.form.key('\r'); // 20 ms after the last letter: not by itself
+  assert.equal(h.calls.length, 0);
+  assert.equal((h.form.state() as Extract<FormStep, { step: 'hash' }>).error, 'enterAlone');
+  assert.match(flat(h.form.render(caps({ columns: 120, rows: 40 }))), /that Enter came with the text, so nothing was sent — press Enter alone/);
+  h.pace(100); await h.form.key('\r');
+  assert.deepEqual(h.calls, [['ab12cd', 'commit', TREE, 'alice (via taskquoin dashboard)']]);
+  const p = harness({ gate: 'plan' }); p.form.open(); await p.form.key('\x1b[B'); p.pace(30); await p.form.key('\r');
+  assert.equal(p.calls.length, 0, 'the plan\'s Enter too');
+});
+
+test('T4: the beginning of the hash, typed after the diff was read, approves exactly once, through the existing function, with the whole hash', async () => {
   const { form, calls } = harness(); form.open();
   for (const k of '9c1e04b7aa31\r') await form.key(k);
-  assert.deepEqual(calls, [['ab12cd', 'commit', '9c1e04b7aa31', 'alice (via taskquoin dashboard)']]);
+  assert.deepEqual(calls, [['ab12cd', 'commit', TREE, 'alice (via taskquoin dashboard)']]);
   assert.equal(form.state().step, 'sent');
 });
 
@@ -113,8 +195,11 @@ const ALL_KEYS = [
   '\x1b[A', '\x1b[B', '\x1b[C', '\x1b[D', '\x1b[H', '\x1b[F', '\x1b[5~', '\x1b[6~', '\x1b[Z', '\x1bOA', '\x1b[15~', '\x1bx', '\x1b[200~\x1b[201~',
 ];
 
-test('every key of the keyboard, alone or held down, never approves — at the name step, at the hash step, after a refusal', async () => {
+test('every key of the keyboard, alone or held down, never approves — at the name step, at the word step, at the plan\'s choice, after a refusal', async () => {
   for (const k of ALL_KEYS) {
+    const plan = harness({ gate: 'plan' }); plan.form.open();
+    for (let i = 0; i < 21; i++) await plan.form.key(k);
+    assert.equal(plan.calls.length, 0, `${JSON.stringify(k)} at the plan's choice`);
     for (const approver of ['alice', null] as const) {
       const h = harness({ approver }); h.form.open();
       await h.form.key(k);
@@ -122,7 +207,7 @@ test('every key of the keyboard, alone or held down, never approves — at the n
       await h.form.key('\r');
       assert.equal(h.calls.length, 0, `${JSON.stringify(k)} (${approver ?? 'no name'})`);
     }
-    const s = harness({ binding: k.repeat(40) }); s.form.open(); // even a binding made of that very key needs 12 keys AND an Enter
+    const s = harness({ binding: k.repeat(40) }); s.form.open(); // even a binding made of that very key needs a word or 12 keys AND an Enter
     await s.form.key(k);
     assert.equal(s.calls.length, 0, `${JSON.stringify(k)} against a binding of itself`);
   }
@@ -133,7 +218,7 @@ test('a pasted hash is allowed once the form is shown, but only a separate Enter
   await form.key('\x1b[200~9c1e04b7aa31\x1b[201~');
   assert.equal(calls.length, 0);
   await form.key('\r');
-  assert.deepEqual(calls, [['ab12cd', 'commit', '9c1e04b7aa31', 'alice (via taskquoin dashboard)']]);
+  assert.deepEqual(calls, [['ab12cd', 'commit', TREE, 'alice (via taskquoin dashboard)']]);
 });
 
 test('a bracketed paste begun before the form was shown is dropped up to its end', async () => {
@@ -154,7 +239,7 @@ test('a key before open() is dropped, never typed', async () => {
 
 // ---- the name -----------------------------------------------------------------------------------------------------
 
-test('without a name in the session the name comes first, then the hash; onName once; a second form opens on the hash', async () => {
+test('without a name in the session the name comes first, then the word; onName once; a second form opens on the word', async () => {
   const h = harness({ approver: null }); h.form.open();
   assert.equal(h.form.state().step, 'name');
   assert.match(flat(h.form.render(caps())), /Your name \(asked once per session\):/);
@@ -163,7 +248,7 @@ test('without a name in the session the name comes first, then the hash; onName 
   assert.deepEqual(h.names, ['alice']);
   assert.equal(h.form.state().step, 'hash');
   await typeKeys(h.form, '9c1e04b7aa31'); await h.form.key('\r');
-  assert.deepEqual(h.calls, [['ab12cd', 'commit', '9c1e04b7aa31', 'alice (via taskquoin dashboard)']]);
+  assert.deepEqual(h.calls, [['ab12cd', 'commit', TREE, 'alice (via taskquoin dashboard)']]);
   assert.deepEqual(h.names, ['alice'], 'asked once');
   const again = harness({ approver: h.names[0]! }); again.form.open();
   assert.equal(again.form.state().step, 'hash');
@@ -241,21 +326,20 @@ test('a mismatch clears the field and says so; a correct retype then submits onc
   assert.equal(calls.length, 0);
   const s = form.state() as Extract<FormStep, { step: 'hash' }>;
   assert.equal(s.step, 'hash'); assert.equal(s.text, ''); assert.equal(s.error, 'mismatch');
-  assert.match(flat(form.render(caps())), /the hash does not match: nothing was approved/);
+  assert.match(flat(form.render(caps())), /not the word shown, so nothing was approved — type it again/);
   await typeKeys(form, '9C1E04B7AA31'); await form.key('\r');
-  assert.deepEqual(calls, [['ab12cd', 'commit', '9c1e04b7aa31', 'alice (via taskquoin dashboard)']]);
+  assert.deepEqual(calls, [['ab12cd', 'commit', TREE, 'alice (via taskquoin dashboard)']]);
 });
 
-test('F33: the hash field holds 12 characters; Backspace deletes; a longer prefix is never typed', async () => {
+test('F33: the field holds a whole sha256 (64 characters); Backspace deletes; a longer prefix of the hash approves the whole hash', async () => {
   const { form, calls } = harness(); form.open();
-  await typeKeys(form, '9c1e04b7aa31d2f04c11');
-  assert.equal((form.state() as Extract<FormStep, { step: 'hash' }>).text, '9c1e04b7aa31');
-  assert.equal(HASH_LEN, 12);
-  await form.key('\x7f');
-  assert.equal((form.state() as Extract<FormStep, { step: 'hash' }>).text, '9c1e04b7aa3');
-  await form.key('1'); await form.key('\r');
+  await typeKeys(form, '9c1e04b7aa31d2f04c11' + 'x'.repeat(80));
+  assert.equal((form.state() as Extract<FormStep, { step: 'hash' }>).text.length, FIELD_MAX);
+  for (let i = 0; i < 80; i++) await form.key('\x7f');
+  assert.equal((form.state() as Extract<FormStep, { step: 'hash' }>).text, '');
+  await typeKeys(form, '9c1e04b7aa31d2f'); await form.key('\x7f'); await form.key('f'); await form.key('\r');
   assert.equal(calls.length, 1);
-  assert.equal(calls[0]![2], '9c1e04b7aa31');
+  assert.equal(calls[0]![2], TREE);
 });
 
 test('a second Enter after `sent` is still one call; Esc and Ctrl+C after `sent` change nothing and never say nothing was approved (F31)', async () => {
@@ -270,8 +354,12 @@ test('a second Enter after `sent` is still one call; Esc and Ctrl+C after `sent`
   }
 });
 
-test('Esc and Ctrl+C cancel at the name and at the hash: `cancelled`, "nothing was approved" on screen, no call', async () => {
-  for (const k of ['\x1b', '\x03']) for (const approver of [null, 'alice'] as const) {
+test('Esc, Ctrl+C and Esc + Enter cancel at the name, the word and the choice: `cancelled`, "nothing was approved" on screen, no call', async () => {
+  for (const k of ['\x1b\r', '\x1b']) {
+    const p = harness({ gate: 'plan' }); p.form.open(); await p.form.key('\x1b[B'); await p.form.key(k);
+    assert.equal(p.form.state().step, 'cancelled'); assert.equal(p.calls.length, 0);
+  }
+  for (const k of ['\x1b', '\x03', '\x1b\r']) for (const approver of [null, 'alice'] as const) {
     const h = harness({ approver }); h.form.open();
     await typeKeys(h.form, approver ? '9c1e04b7aa31' : 'ali');
     await h.form.key(k);
@@ -287,7 +375,7 @@ test('Review Focus 2: the gate approved (or moved on) since the last poll → `n
   assert.equal(h.form.state().step, 'not-waiting');
   const shown = flat(h.form.render(caps()));
   assert.match(shown, /No longer waiting — approved or changed elsewhere/);
-  assert.ok(!/Retype|Your name/.test(shown), 'no field');
+  assert.ok(!/Type the word|Your name/.test(shown), 'no field');
   await typeKeys(h.form, '9c1e04b7aa31'); await h.form.key('\r');
   assert.equal(h.calls.length, 0);
   const other = harness(); other.other({ gate: 'plan', binding: PLAN }); other.form.open();
@@ -337,7 +425,10 @@ async function everyStep(): Promise<{ label: string; form: ReturnType<typeof har
   const slash = harness({ approver: null }); slash.form.open(); await typeKeys(slash.form, '/x'); await slash.form.key('\r'); out.push({ label: 'name+error', form: slash.form });
   const hash = harness(); hash.form.open(); await typeKeys(hash.form, '9c1e04'); out.push({ label: 'hash', form: hash.form });
   const mis = harness(); mis.form.open(); await typeKeys(mis.form, '000000000000'); await mis.form.key('\r'); out.push({ label: 'mismatch', form: mis.form });
-  const plan = harness({ gate: 'plan', binding: PLAN }); plan.form.open(); await typeKeys(plan.form, 'abab'); out.push({ label: 'plan', form: plan.form });
+  const plan = harness({ gate: 'plan', binding: PLAN }); plan.form.open(); await plan.form.key('\x1b[B'); out.push({ label: 'plan', form: plan.form });
+  const unread = harness({ unread: true }); unread.form.open(); out.push({ label: 'unread', form: unread.form });
+  const unreadPlan = harness({ unread: true, gate: 'plan' }); unreadPlan.read('cd'.repeat(32)); unreadPlan.form.open(); out.push({ label: 'changed', form: unreadPlan.form });
+  const alone = harness(); alone.form.open(); await typeKeys(alone.form, 'tiger'); alone.pace(10); await alone.form.key('\r'); alone.pace(100); out.push({ label: 'enterAlone', form: alone.form });
   const stale = harness(); stale.form.open(); await typeKeys(stale.form, '9c1e04b7aa31'); stale.change('7'.repeat(40)); await stale.form.key('\r'); out.push({ label: 'stale', form: stale.form });
   const sent = harness(); sent.form.open(); await typeKeys(sent.form, '9c1e04b7aa31'); await sent.form.key('\r'); out.push({ label: 'sent', form: sent.form });
   const can = harness(); can.form.open(); await can.form.key('\x1b'); out.push({ label: 'cancelled', form: can.form });
@@ -378,8 +469,8 @@ test('the body is R2\'s approval body with the dashboard as surface: approver vi
   const shown = flat(form.render(caps({ columns: 120, rows: 30 })));
   assert.match(shown, /◆ Commit approval run ab12cd — "rate limit the \/login route"/);
   assert.match(shown, /Approver alice \(via taskquoin dashboard\)/);
-  assert.match(shown, /Retype the hash to approve: █/);
-  assert.match(shown, /Esc cancels · no key approves on its own · keys typed before this screen are ignored/);
+  assert.match(shown, new RegExp(`fingerprint 9c1e04b7aa31 · word: ${codeWord(TREE).replace('-', ' ')} Type the word: █`));
+  assert.match(shown, /Esc cancels · press Enter separately to confirm · earlier keystrokes are ignored/);
   assert.match(shown, /Approval center 1 waiting/);
   assert.ok(!/\/show/.test(shown), 'the console\'s /show hints are not the dashboard\'s keys');
   assert.ok(!/via taskquoin console/.test(shown));

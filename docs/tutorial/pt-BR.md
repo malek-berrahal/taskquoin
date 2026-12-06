@@ -421,8 +421,7 @@ Taskquoin recusaria. É também o que o commit registra, de modo que qualquer pe
 aprovou.
 
 > [!NOTE]
-> `--expect` não é uma senha. É uma prova de que você olhou o artefato sobre o qual o sistema está prestes a agir: você
-> o copia do `status` depois de ler. No [console](../getting-started/console.md), você o digita de novo para confirmar.
+> No terminal, `taskquoin approve` abre o documento pendente. Leia todo o plano e escolha aprová-lo. Para aprovar o commit, leia todos os arquivos do diff e digite a palavra exibida.
 
 Aprove:
 
@@ -621,7 +620,7 @@ $ taskquoin dashboard
 
 Pressione `d` para ler o diff: `/` pesquisa, `n` e `N` pulam entre as ocorrências, e um arquivo conta como lido quando você chegou ao fim dele.
 
-Pressione `p` para abrir o centro de aprovação. Nenhuma tecla aprova sozinha: você digita seu nome e depois redigita os 12 caracteres do hash. Saia com `q`; uma execução aprovada continua. [Guia do Dashboard (em inglês)](../guides/dashboard.md).
+[Guia do Dashboard (em inglês)](../guides/dashboard.md).
 
 Pressione `s` para ver a equipe trabalhando: Archi (o plano), Bino (o código, com o arquivo em andamento e seus `+/−`) e Pipo (a crítica), a etapa real do run e o registro. O console (`taskquoin`) mostra a mesma equipe abaixo de um run enquanto ele trabalha.
 

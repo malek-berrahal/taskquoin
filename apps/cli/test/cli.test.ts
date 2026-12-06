@@ -1147,12 +1147,12 @@ test('console piped: /dashboard prints the child\'s refusal and /quit still exit
 /**
  * End to end (R4-2, F35): a real repository waiting at the plan gate (real CLI, the features' fake runtimes on PATH,
  * never a real model), the real dashboard loop over a fake terminal (dashboard-driver.ts) with the real spawnApprove:
- * `p`, a name, Enter, the 12 hex characters key by key, Enter — then `q` leaves the centre and `q q` quits at once.
+ * `d` to read the plan, `p`, a name, Enter, select Approve the plan, Enter — then `q` leaves the centre and `q q` quits at once.
  * The detached `taskquoin approve` keeps going after the dashboard has quit and records the approval in the store.
  */
 // A real run needs a passing Claude gate, which needs the bash sandbox (bubblewrap with namespaces, and socat) — as the Gherkin @sandbox scenarios.
 const sandboxReady = (() => { try { execFileSync('bwrap', ['--ro-bind', '/', '/', '--unshare-net', '--dev', '/dev', 'true'], { stdio: 'ignore' }); execFileSync('sh', ['-c', 'command -v socat'], { stdio: 'ignore' }); return true; } catch { return false; } })();
-test('dashboard end to end: the typed hash goes to a separate taskquoin approve, which records `alice (via taskquoin dashboard)` with the full plan hash after the dashboard has quit', { timeout: 300_000, skip: sandboxReady ? false : 'bubblewrap + socat required' }, async () => {
+test('dashboard end to end: the plan choice goes to a separate taskquoin approve, which records `alice (via taskquoin dashboard)` with the full plan hash after the dashboard has quit', { timeout: 300_000, skip: sandboxReady ? false : 'bubblewrap + socat required' }, async () => {
   const FAKES = new URL('../../../features/support/fakes/', import.meta.url).pathname;
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'tq-dash-e2e-')));
   const bin = join(root, 'bin'); mkdirSync(bin); mkdirSync(join(root, 'home'));
@@ -1179,7 +1179,7 @@ test('dashboard end to end: the typed hash goes to a separate taskquoin approve,
   assert.equal(stateOf().status, 'waiting-approval', `${started.stdout}\n${started.stderr}\n${stateOf().reason}`); assert.equal(stateOf().current, 'approve-plan');
   const plan = stateOf().artifacts.plan!;
   const keysFile = join(root, 'keys.json');
-  writeFileSync(keysFile, JSON.stringify(['p', 'alice', '\r', ...plan.slice(0, 12).split(''), '\r', 'q', 'q', 'q']));
+  writeFileSync(keysFile, JSON.stringify(['d', 'q', 'p', 'alice', '\r', '\x1b[B', '\r', 'q', 'q', 'q']));
   const driver = join(import.meta.dirname, 'support', 'dashboard-driver.ts');
   const r = spawnSync(process.execPath, [driver, ws, base, keysFile, '--approve-entry', main], { cwd: ws, env, encoding: 'utf8', timeout: 60_000 });
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
@@ -1194,7 +1194,7 @@ test('dashboard end to end: the typed hash goes to a separate taskquoin approve,
     const recorded = await until(() => readFileSync(join(store.runs, runId, 'events.jsonl'), 'utf8').split('\n').some((l) => /"type":"approval"/.test(l)), 10_000);
     assert.ok(recorded, `an approval event within 10 s; the child's log:\n${existsSync(said[3]!) ? readFileSync(said[3]!, 'utf8') : '(none)'}`);
     const ev = readFileSync(join(store.runs, runId, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((e) => e.type === 'approval');
-    assert.equal(ev.approvedBy, 'alice (via taskquoin dashboard)'); assert.equal(ev.binding, plan); assert.equal(ev.node, 'approve-plan');
+    assert.equal(ev.approvedBy, 'alice (via taskquoin dashboard)'); assert.equal(ev.binding, plan); assert.equal(ev.node, 'approve-plan'); assert.equal(ev.method, 'viewer');
     assert.ok(await until(() => stateOf().approvals['approve-plan'] !== undefined, 10_000), 'state.json holds the approval');
     assert.equal(stateOf().approvals['approve-plan']!.approvedBy, 'alice (via taskquoin dashboard)');
     assert.equal(stateOf().approvals['approve-plan']!.binding, plan, 'bound to the full plan hash');

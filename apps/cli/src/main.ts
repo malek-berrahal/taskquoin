@@ -46,6 +46,11 @@ import { appendHistory, loadHistory, scrubReadlineHistory } from './history.ts';
 import { displayWidth } from './i18n/width.ts';
 
 import { cmdSkills, resolveAgentSkills } from './skills-cli.ts';
+import { artifactSha, freshPending } from './dashboard-data.ts';
+import { approveByReading, enterGuard, type Gate, type ReadMark } from './approve-reading.ts';
+import { canView, cmdView, readLine, resultWriter, spawnView, type Reading } from './view-cli.ts';
+import { askConfirm, askWordLine } from './word-prompt.ts';
+import { processSignals } from './tui/screen.ts';
 import { cmdUpgrade, type UpgradeEnv } from './upgrade-cli.ts';
 import { fetchLatest } from './upgrade-check.ts';
 import { absoluteHome } from './home.ts';
@@ -460,7 +465,7 @@ export function help(): string {
   const col: [string, string][] = [
     ['  init', t('cli.help.init')], ['  doctor [--details]', t('cli.help.doctor')], ['  "<request>"', t('cli.help.request')], ['  check <agent> [--json]', t('cli.help.check')], ['  version', t('cli.help.version')],
     ['  upgrade [auto|path|install] [--offline]', t('cli.help.upgrade')], ['  console', t('cli.help.console')], ['  run "<request>"', t('cli.help.run')], ['  status [<run>] [--json]', t('cli.help.status')],
-    ['  dashboard [<run>]', t('cli.help.dashboard')], ['  show <run>', t('cli.help.showList')], ['  show <run> <artifact>', t('cli.help.showOne')], ['  resume <run>', t('cli.help.resume')],
+    ['  dashboard [<run>]', t('cli.help.dashboard')], ['  view [<run>] [plan|diff]', t('cli.help.view')], ['  approve [<run>]', t('cli.help.approveReading')], ['  show <run>', t('cli.help.showList')], ['  show <run> <artifact>', t('cli.help.showOne')], ['  resume <run>', t('cli.help.resume')],
     ['  skills list', t('cli.help.skillsList')], ['  skills audit <dir>', t('cli.help.skillsAudit')],
     ['  connect opencode [--remove]', t('cli.help.connect')], ['  setup [--remove]', t('cli.help.setup2')], ['  uninstall [--purge-state]', t('cli.help.uninstall')],
   ];
@@ -470,8 +475,8 @@ export function help(): string {
     t('cli.help.title'), '',
     t('cli.help.setup'), at('init'), at('doctor [--details]'), at('upgrade [auto|path|install] [--offline]'), at('check <agent> [--json]'),
     '  accept-risk <agent> <capability> --reason "<why>" --expires YYYY-MM-DD --as <name>', wrap + t('cli.help.acceptRisk'), at('version'),
-    t('cli.help.workflow'), at('"<request>"'), at('console'), at('run "<request>"'), at('status [<run>] [--json]'), at('dashboard [<run>]'), at('show <run>'), at('show <run> <artifact>'),
-    '  approve <run> <plan|commit> --expect <hash> --as <name>', wrap + t('cli.help.approve'), at('resume <run>'),
+    t('cli.help.workflow'), at('"<request>"'), at('console'), at('run "<request>"'), at('status [<run>] [--json]'), at('dashboard [<run>]'), at('view [<run>] [plan|diff]'), at('show <run>'), at('show <run> <artifact>'), at('approve [<run>]'),
+    '  approve <run> <plan|commit> --expect <hash> --as <name>', wrap + t('cli.help.approveScript'), at('resume <run>'),
     t('cli.help.skills'), at('skills list'), at('skills audit <dir>'),
     `  skills import <dir> --source "<owner/repo@commit>"   ${t('cli.help.skillsImport')}`,
     `  skills approve <name> --as <name> [--accept-findings]   ${t('cli.help.skillsApprove')}`,
@@ -589,6 +594,33 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
   let lastChunk = ''; // Enter answers a choice only when it came alone (never inside a paste or with type-ahead)
   if (navigable) process.stdin.prependListener('data', (d: Buffer | string) => { lastChunk = typeof d === 'string' ? d : d.toString('utf8'); });
   rl.on('close', () => endChoice?.());
+  // The prompts that can approve (ADR-0020) see every raw input chunk and its time: an Enter validates only when it
+  // came by itself (enterGuard). Their own path: the routing questions above keep theirs.
+  const guards = new Set<ReturnType<typeof enterGuard>>();
+  if (tty) process.stdin.prependListener('data', (d: Buffer | string) => { const s = typeof d === 'string' ? d : d.toString('utf8'); const now = performance.now(); for (const g of guards) g.chunk(s, now); });
+  const confirm = (m: ChoiceModel): Promise<number> => new Promise((resolve) => {
+    reader.discard(); rlx.line = ''; rlx.cursor = 0;
+    const g = enterGuard(); guards.add(g);
+    let st = choiceStart(m), drawn = 0;
+    const draw = (): void => { const lines = renderChoice(m, st, capsNow()); process.stdout.write(drawChoice(lines, drawn)); drawn = lines.length; };
+    const end = (index: number): void => { guards.delete(g); choice = undefined; endChoice = undefined; process.stdout.write(drawChoice([], drawn)); resolve(index); };
+    endChoice = () => end(m.cancel);
+    choice = (k, ch) => {
+      const now = performance.now();
+      if (!g.armed(now)) return; // typed before the question could be read: dropped
+      const enter = k.name === 'return' || k.name === 'enter';
+      // Esc, and the Enter of an Esc + Enter (readline reports it with meta), cancel: they never confirm
+      const key: ChoiceKey = k.ctrl ? { name: k.name === 'c' || k.name === 'd' ? 'cancel' : 'other' }
+        : k.name === 'escape' || (enter && k.meta) ? { name: 'cancel' }
+        : k.meta ? { name: 'other' }
+        : k.name === 'up' || k.name === 'k' ? { name: 'up' } : k.name === 'down' || k.name === 'j' ? { name: 'down' }
+        : enter ? { name: 'enter' } : /^[1-9]$/.test(ch ?? '') ? { name: 'digit', n: Number(ch) } : { name: 'other' };
+      const next = choiceKey(m, st, key, g.enterAlone(now, !!k.meta));
+      if (next.done !== undefined) { end(next.done); return; }
+      if (next.at !== st.at) { st = next; draw(); }
+    };
+    draw(); g.shown(performance.now());
+  });
   const choose = (m: ChoiceModel): Promise<number> => new Promise((resolve) => {
     reader.discard(); rlx.line = ''; rlx.cursor = 0; // what was typed before the question never answers it
     let st = choiceStart(m), drawn = 0;
@@ -615,7 +647,14 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
     setCurrent: (r) => { currentRun = r; },
     out, err: (s) => err(surface.error(s)),
     terminal: tty,
-    ...(navigable ? { choose } : {}),
+    ...(navigable ? { choose, confirm } : {}),
+  };
+  // Where readline reads the keys itself (raw mode), a typed word tells whether its Enter came by itself: the Enter of a paste never submits.
+  // Keys typed in the first moment after the question was drawn taint the line; so does an Enter that came too soon after them.
+  if (tty && c.caps!.cursor) io.askWord = async (q) => {
+    rlx.line = ''; rlx.cursor = 0; // what was typed before the question never begins the word
+    const g = enterGuard(); guards.add(g); g.shown(performance.now());
+    try { const text = await io.ask(q); return { text, alone: text === undefined || (g.enterAlone(performance.now()) && !g.typedEarly()) }; } finally { guards.delete(g); }
   };
   if (navigable) {
     const orig = rlx._ttyWrite!.bind(rl);
@@ -668,15 +707,18 @@ async function cmdConsole(offline: boolean, start: ConsoleStart = {}): Promise<n
   const cmds: ConsoleCommands = {
     run: async (r) => { let runId: string | undefined; const code = await team.during(() => guard(() => cmdRun(c, git, r, (id) => { runId = id; })), { command: `taskquoin run "${r.split('\n')[0]}"` }); return { code, ...(runId ? { runId } : {}) }; },
     status: (r) => guard(() => cmdStatus(c, r)), show: (r, a) => guard(() => cmdShow(c, r, a)),
-    approve: (r, g, e, as) => team.during(() => guard(() => cmdApprove(c, git, r, g, e, as)), { command: `taskquoin approve ${shortRun(r)} ${g}`, runId: r }),
+    approve: (r, g, e, as, mark) => team.during(() => guard(() => cmdApprove(c, git, r, g, e, as, undefined, mark)), { command: `taskquoin approve ${shortRun(r)} ${g}`, runId: r }),
+    artifactSha: (r, a) => artifactSha(c.store, r, a),
     resume: (r) => team.during(() => guard(() => cmdResume(c, git, r)), { command: `taskquoin resume ${shortRun(r)}`, runId: r }),
+    view: (r, what) => withTerminalReleased({ rl, stdin: process.stdin, signals: process }, () => spawnView({ node: process.execPath, entry: SELF, cwd: c.root, env: process.env, runId: r, what })),
+    canView: () => canView(capsNow()),
     dashboard: (r) => guard(() => withTerminalReleased({ rl, stdin: process.stdin, signals: process }, () => runInherit(process.execPath, [SELF, 'dashboard', ...(r ? [r] : [])], c.root))),
     doctor: () => guard(() => cmdDoctor()), skills: () => guard(() => cmdSkills(c.store, 'list', undefined, {}, out, err)),
     agents: () => guard(() => {
       for (const [id, a] of Object.entries(c.cfg.agents)) out(`${nz(id).padEnd(12)} ${a.runtime.padEnd(7)} ${Object.keys(a.capabilities).join(', ')}${a.skills?.length ? t('cli.console.agentSkills', { list: a.skills.map(nz).join(', ') }) : ''}`);
       return 0;
     }),
-    pending: (r) => { const s = loadRunState<RunState>(c.store, r); const p = s && pendingApproval(s); return p ? { gate: p.node === 'approve-plan' ? 'plan' : 'commit', binding: p.binding } : undefined; },
+    pending: (r) => freshPending(c.store, r),
     runs: () => listRuns(c.store),
     approver: () => gitUserName(),
     approval: (r) => {
@@ -745,6 +787,97 @@ async function cmdDashboard(runId: string | undefined): Promise<number> {
     approve: { node: process.execPath, entry: SELF, cwd: root, env: process.env }, err });
 }
 
+/**
+ * `taskquoin view [<run>] [plan|diff]`: the full-screen reader (view-cli.ts), read-only. With no run: the newest run
+ * that waits for an approval, else the newest. The default opens the artifact that waits, or the latest run’s plan.
+ */
+async function cmdViewCli(a: string | undefined, b: string | undefined, resultFd?: string): Promise<number> {
+  const isWhat = (x: string | undefined): x is Reading => x === 'plan' || x === 'diff';
+  const runArg = a !== undefined && !isWhat(a) ? a : undefined;
+  const whatArg = runArg === undefined ? a : b;
+  if ((runArg === undefined && b !== undefined) || (whatArg !== undefined && !isWhat(whatArg))) { err(t('reading.usage')); return 2; }
+  // Only the repository is needed (no probe of the agents' tools): the console and `approve` open this reader often.
+  let root: string | undefined;
+  try { const r = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }); const top = r.status === 0 ? r.stdout.trim() : ''; root = top && existsSync(top) ? realpathSync(top) : undefined; } catch { root = undefined; }
+  if (!root) { err(t('cli.notGit')); return 1; }
+  let store: RepoStore | undefined;
+  try { store = openRepoStoreReadOnly(root); } catch { store = undefined; }
+  if (!store) { err(t('dashboard.noStore')); return 1; }
+  const ro = store;
+  const stateOf = (id: string): RunState | undefined => { try { return loadRunState<RunState>(ro, id) ?? undefined; } catch { return undefined; } };
+  let runId = runArg;
+  if (runId === undefined) {
+    let ids: string[] = []; try { ids = listRuns(ro).slice().sort().reverse(); } catch { /* no run yet */ }
+    runId = ids.find((id) => stateOf(id)?.status === 'waiting-approval') ?? ids[0];
+    if (runId === undefined) { err(t('reading.noRun')); return 1; }
+  }
+  const state = stateOf(runId);
+  if (!state) { err(t('workflow.unknownRun', { run: nz(runId) })); return 1; }
+  const pending = pendingApproval(state);
+  const what: Reading = isWhat(whatArg) ? whatArg : pending ? (pending.node === 'approve-plan' ? 'plan' : 'diff') : 'plan';
+  const capsOf = (size?: { columns: number; rows: number }) => detectCaps({ stdinTTY: !!process.stdin.isTTY,
+    stdout: { isTTY: process.stdout.isTTY, columns: size?.columns ?? process.stdout.columns, rows: size?.rows ?? process.stdout.rows, getColorDepth: (e) => process.stdout.getColorDepth?.(e) ?? 1 }, env: process.env });
+  const id = runId;
+  return cmdView({ store: ro, runId: id, what, tty: nodeTty(process.stdin, process.stdout), signals: processSignals, caps: capsOf,
+    show: (artifact) => cmdShow({ store: ro, out, err } as unknown as CliContext, id, artifact), out, err, report: resultFd === undefined ? (result) => { if (!result.shown) out(readLine(result, capsOf())); } : resultWriter(resultFd) });
+}
+
+/**
+ * `taskquoin approve` at a terminal with no `--expect` (ADR-0020): the reader first, in its own process, then the
+ * choice (plan) or the code word (commit) — `approveByReading`, the console's own sequence. Where the reader cannot
+ * open (TERM=dumb, plain mode, a terminal under 40 × 12) the fingerprint is typed, as before.
+ */
+async function approveAtTerminal(c: CliContext, git: GitWorkspace, runId: string | undefined, gateArg: string | undefined, asArg: string | undefined): Promise<number> {
+  const askLine = async (q: string): Promise<string> => (await askStdin(q)) ?? '';
+  const s0 = runId ? loadRunState<RunState>(c.store, runId) : undefined; const p0 = s0 ? pendingApproval(s0) : undefined;
+  const gate: Gate | undefined = p0 ? (p0.node === 'approve-plan' ? 'plan' : 'commit') : undefined;
+  const caps = { ...c.caps!, columns: process.stdout.columns || c.caps!.columns, rows: process.stdout.rows || c.caps!.rows };
+  // nothing waits, another gate was named, or no reader can open here: the existing path (its messages, its typed fingerprint)
+  if (!runId || !gate || (gateArg !== undefined && gateArg !== gate)) return cmdApprove(c, git, runId, gateArg, undefined, asArg, askLine);
+  if (!canView(caps)) {
+    const artifact = gate === 'plan' ? 'plan' : `diff-${s0!.attempts}`;
+    const sha = artifactSha(c.store, runId, artifact);
+    out(t('reading.fallback', { artifact }));
+    if (!sha || cmdShow(c, runId, artifact) !== 0) return 1;
+    const raw = nodeChoiceIO(process.stdin, process.stdout, askStdin);
+    const ask = async (q: string): Promise<string> => {
+      if (q !== t('workflow.approve.retypePrompt')) return askLine(q);
+      const answer = await askWordLine(q, raw);
+      return answer.alone ? answer.text : '';
+    };
+    return cmdApprove(c, git, runId, gate, undefined, asArg, ask, { name: artifact, sha, binding: p0!.binding, state: 'displayed' });
+  }
+  let as = asArg?.trim();
+  if (!as) { as = (await askLine(t('workflow.approve.askName'))).trim(); if (!as) { out(t('workflow.approve.cancelled')); return 1; } }
+  const pendingNow = (): { gate: Gate; binding: string } | undefined => {
+    return freshPending(c.store, runId);
+  };
+  let mark: ReadMark | undefined;
+  const read = async (): Promise<void> => {
+    // the reader owns the terminal: Ctrl+C is its key there, and a signal it sends must not end this process first
+    const ignore = (): void => {};
+    process.on('SIGINT', ignore);
+    let o: Awaited<ReturnType<typeof spawnView>>;
+    out(t('reading.opening', { what: gate === 'plan' ? 'plan' : 'diff' })); // the child takes about a second to draw
+    try { o = await spawnView({ node: process.execPath, entry: SELF, cwd: c.root, env: process.env, runId, what: gate === 'plan' ? 'plan' : 'diff' }); } finally { process.off('SIGINT', ignore); }
+    if (!o.result) { if (o.code === 0 || o.code === 127) err(t('reading.noResult')); return; }
+    if (o.result.readToEnd) mark = o.result.binding ? { name: o.result.artifact, binding: o.result.binding, sha: o.result.hash, state: 'read' } : undefined;
+    out(readLine(o.result, caps));
+  };
+  const raw = nodeChoiceIO(process.stdin, process.stdout, askStdin);
+  await read(); // the reader first: nothing is asked before the human could read
+  const outcome = await approveByReading({
+    gate, pending: pendingNow, mark: () => mark && freshPending(c.store, runId)?.artifact === mark.name && artifactSha(c.store, runId, mark.name) === mark.sha ? mark : undefined, read,
+    choose: (m) => askChoice(m, caps, raw), confirm: (m) => askConfirm(m, caps, raw),
+    askWord: (q) => askWordLine(q, raw),
+    form: (binding) => out(t('reading.approve.head', { run: nz(runId), gate, hash: nz(binding.slice(0, 12)), name: nz(as!) })),
+    out, fail: err,
+    approve: (expect, readMark) => cmdApprove(c, git, runId, gate, expect, as, undefined, readMark),
+  });
+  if (outcome === 'later' || outcome === 'eof') out(t('workflow.approve.cancelled'));
+  return outcome === 'approved' ? 0 : 1;
+}
+
 /** What the home screen shows about this repository, read once at start-up. Nothing here is a verdict: READY comes from the gates. */
 async function homeModel(c: CliContext, git: GitWorkspace, squad: SquadMember[], bubblewrap: boolean): Promise<HomeModel> {
   const home = process.env.HOME ?? homedir();
@@ -768,7 +901,7 @@ async function main(): Promise<number> {
   try {
     parsed = parseArgs({ allowPositionals: true, options: { json: { type: 'boolean' }, 'purge-state': { type: 'boolean' },
       reason: { type: 'string' }, expires: { type: 'string' }, as: { type: 'string' }, help: { type: 'boolean', short: 'h' },
-      source: { type: 'string' }, 'accept-findings': { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, expect: { type: 'string' }, remove: { type: 'boolean' }, offline: { type: 'boolean' }, details: { type: 'boolean' } } });
+      source: { type: 'string' }, 'accept-findings': { type: 'boolean' }, yes: { type: 'boolean', short: 'y' }, expect: { type: 'string' }, remove: { type: 'boolean' }, offline: { type: 'boolean' }, details: { type: 'boolean' }, 'result-fd': { type: 'string' } } });
   } catch (e) { err(`taskquoin: ${nz((e as Error).message)}\n${help()}`); return 2; } // i18n-ok: node's parseArgs message (usage errors exit 2, Codex R4)
   const { positionals, values } = parsed;
   if (values.help) { out(help()); return 0; }
@@ -797,13 +930,26 @@ async function main(): Promise<number> {
     case 'approve': {
       const { c, git } = await ctx(); const [r, g] = resolveRun(c, arg, arg2, true);
       const tty = !!process.stdin.isTTY && !!process.stdout.isTTY;
-      // At a terminal what is missing is asked for: the name (no --as and no git user.name), then the hash.
       const as = values.as ?? gitUserName();
-      const rl = tty && (!values.expect || !as?.trim()) ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
-      try { return await cmdApprove(c, git, r, g, values.expect, as, rl ? (q) => new Promise(res => rl.question(q, a => res(a))) : undefined); } finally { rl?.close(); }
+      // With --expect (scripts, CI) nothing changes. Without it, at a terminal: the reader, then the choice or the
+      // code word (ADR-0020). Without it and without a terminal nothing can be shown: refused in one line, never a wait.
+      if (!values.expect && tty) return approveAtTerminal(c, git, r, g, as);
+      if (!values.expect) {
+        const s = r ? loadRunState<RunState>(c.store, r) : undefined; const p = s ? pendingApproval(s) : undefined;
+        if (r && p) { err(t('reading.approve.notTerminal', { run: nz(r), gate: p.node === 'approve-plan' ? 'plan' : 'commit' })); return 2; }
+      }
+      // At a terminal a missing name is asked for (no --as and no git user.name).
+      const rl = tty && !as?.trim() ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
+      let read: ReadMark | undefined;
+      try {
+        const value = JSON.parse(process.env.TASKQUOIN_VIEW_APPROVAL ?? 'null');
+        if (value && value.state === 'read' && typeof value.name === 'string' && typeof value.binding === 'string' && typeof value.sha === 'string') read = value;
+      } catch { /* optional metadata from the dashboard */ }
+      try { return await cmdApprove(c, git, r, g, values.expect, as, rl ? (q) => new Promise(res => rl.question(q, a => res(a))) : undefined, read); } finally { rl?.close(); }
     }
     case 'resume': { const { c, git } = await ctx(); return cmdResume(c, git, resolveRun(c, arg, undefined, true)[0]); }
     case 'dashboard': return cmdDashboard(arg);
+    case 'view': return cmdViewCli(arg, arg2, values['result-fd']);
     case 'status': { const { c } = await ctx(); return cmdStatus(c, arg, !!values.json); }
     case 'show': { const { c } = await ctx(); const [r, a] = resolveRun(c, arg, arg2); return cmdShow(c, r, a); }
     case 'skills': { const h = await host(); const root = requireRepo(h); return cmdSkills(repoStore(root), arg, arg2, { source: values.source, as: values.as, acceptFindings: !!values['accept-findings'] }, out, err); }

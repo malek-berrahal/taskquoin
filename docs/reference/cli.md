@@ -293,7 +293,7 @@ diff and artifact viewer. It opens on `<run>`, or on the newest run that is runn
 approval center are in the [Dashboard guide](../guides/dashboard.md); from the console it is `/dashboard`.
 
 - It never writes the control store and takes no lock. The only process it can start is `taskquoin approve`, from its
-  approval center, after you retype the hash.
+  approval center, after reading the pending plan or diff.
 - It needs an interactive terminal (stdin and stdout), not `TERM=dumb`, not `TASKQUOIN_PLAIN=1`. Otherwise it prints
   `taskquoin dashboard needs an interactive terminal … Use: taskquoin status` and exits `1`, so a script gets the refusal.
 - Below 40 columns × 12 rows it shows one message instead of the panels.
@@ -326,16 +326,23 @@ shown as `?`.
 | `1` | unknown run, or no such artifact (the message lists the available ones) |
 | `2` | no run given |
 
+### `view`
+
+`taskquoin view [<run>] [plan|diff]` opens the plan or current diff in a full-screen viewer. With no arguments it
+opens the pending artifact, or the newest run’s plan if no gate is waiting. The viewer offers supporting documents
+alongside the plan or diff. In a plain or small terminal it prints the artifact as text.
+
 ### `approve`
 
 ```console
 $ taskquoin approve <run> <plan|commit> --expect <hash> --as <name>
-$ taskquoin approve                  # in a terminal: the waiting run and gate, retype its 12 characters
+$ taskquoin approve                  # in a terminal: open the pending plan or diff
 ```
 
 In a terminal every part can be left out: the run is the newest one waiting for an approval, the gate the one it
-waits for, `--as` your `git config user.name`, and instead of `--expect` the hash is shown and you retype its 12
-characters (an empty line cancels). Without a terminal `--expect` stays required.
+waits for, and `--as` defaults to `git config user.name`. Without `--expect`, the viewer opens first. After every line
+of the plan or every file in the latest diff has appeared on screen, select **Approve the plan** or type the displayed
+commit word. The commit form also accepts a 12–64 character hex prefix. Without a terminal, supply `--expect`.
 
 Approves one gate. `--expect` is the hash you inspected (at least 12 hex characters) as printed by `status`: the sha256
 of the plan for `plan`, the git tree id for `commit`. If it does not match what is pending, nothing is approved. After

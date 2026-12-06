@@ -146,8 +146,10 @@ Commands (anything else is ignored: nothing runs without /):
   /use <run>                    select the current run
   /status                       history of the current run
   /resume                       resume the current run if it was interrupted
+  /plan                         read the plan and challenge
+  /diff                         read the latest diff and its supporting evidence
   /show [<artifact>]            list the artifacts, or display one (plan, diff-N, verify-N, red-N…)
-  /approve <plan|commit>        approve: shows the pending hash, you retype it
+  /approve <plan|commit>        approve after reading the pending plan or diff
   /agents                       the agents and their rights
   /doctor                       machine state and agent certification
   /skills                       installed skills and their status
@@ -198,7 +200,7 @@ taskquoin [235eaf ◆ plan] ›
 `/show plan`, `/show challenge`, `/show diff-1`, `/show verify-1`, `/show red-1`, `/show review-1`, and
 `/show ignored-1` when it exists.
 
-**`/approve <plan|commit>`** approves the pending gate. It does more than the command-line version asks of you; see the
+**`/approve [plan|commit]`** opens confirmation for the pending gate. See the
 next section.
 
 **`/resume`** continues the current run if it was interrupted (like `taskquoin resume <run>`). On a run that is not
@@ -230,7 +232,7 @@ taskquoin › /zzz
 unknown command: /zzz — /help for the list
 taskquoin › /help approve
 /approve <plan|commit>
-  approve: shows the pending hash, you retype it
+  approve after reading the pending plan or diff
 ```
 
 Imports, risk acceptances and OpenCode connection stay on the command line (`taskquoin skills import`,
@@ -256,7 +258,7 @@ Free text gets no completion.
 
 **↑ and ↓** recall the commands you typed before in this repository, in a terminal (piped input is not recorded). The
 history is kept per repository in the control store (`console-history`, readable by you only, the last 500 commands).
-Only lines starting with `/` are ever kept: your name typed at the approval, a retyped hash and free text never are,
+Only lines starting with `/` are ever kept: approver names entered in the form, confirmation words and hashes, and free text are excluded,
 neither in the file nor in the session's ↑.
 
 **The prompt** says where you are: `taskquoin ›` with no run selected, `taskquoin [235eaf] ›` with a current run, and
@@ -267,106 +269,31 @@ cannot disagree. Command names are never translated, only their descriptions.
 
 ## Approving in the console
 
-Approval is where the console is stricter than the command line. In the command line you copy the hash from `status`.
-In the console you must **retype it**, which forces you to look at it.
+Open `/plan` or `/diff` to read the current plan or the latest attempt's diff. Use `p` in the viewer to open the
+approval form, or return to the console and run `/approve`. For the plan, choose **Approve the plan** and press Enter.
+**Later** is selected by default. For the commit, type the word shown and press Enter separately. You can also enter
+a 12–64 digit hexadecimal prefix of the displayed tree fingerprint.
 
-```text
-taskquoin [235eaf ◆ plan] › /show plan
-PLAN
-- Goal: Add a sum function
-- Test first: sum.test.js already fails (RED)
-- Step: create sum.js
-SKILLS-RECEIVED: planning-contract
-taskquoin [235eaf ◆ plan] › /approve plan
-Your name (recorded in the approval): alice
-  ◆ Plan approval  run 235eaf
-    Bound to the plan  964c04e09ebe   (964c04e09ebe1c44125a…)
-    Plan               · to read  /show plan
-    Critique           ✔ APPROVE  /show challenge
-    Policy             agents never commit · 1 accepted risk (connector.write)
-    Read this session  ✔ plan  · challenge
+Every line of the plan or of every file in the current diff must have appeared on screen. Long lines wrap by default
+during approval review. Jumping straight to the end can leave lines unread. The viewer also offers supporting evidence
+such as the challenge, Verify, RED proof and review. Reading those documents is optional for opening the form.
 
-    Approver           alice (via taskquoin console)
-Retype 964c04e09ebe to approve (Enter to cancel): 964c04e09ebe
-```
+The console marks artifacts as read to the end, displayed, or to read. A plain `/show` only marks the exact artifact
+as displayed. In a plain console (`TASKQUOIN_PLAIN=1`, `TERM=dumb`, piped input, or less than 40 × 12), use
+`/show` to display the full artifact, then `/approve` and enter its pending hash prefix (12–64 hex digits).
+A read in the Dashboard belongs to that Dashboard session.
 
-At the commit gate the same screen is bound to the git tree and lists the diff, Verify, the RED proof and the review
-(`Read this session` remembers the `plan` you read at the first gate):
+The approver defaults to `git config user.name` and is editable with `/as <name>`. Taskquoin checks the pending binding
+again after your last keystroke. If the artifact changed, read the current version before approving.
 
-```text
-taskquoin [235eaf ◆ commit] › /show diff-1
-diff --git a/sum.js b/sum.js
-…
-taskquoin [235eaf ◆ commit] › /approve commit
-  ◆ Commit approval  run 235eaf
-    Bound to the git tree  909645eeb0a1   (909645eeb0a1716e60fd…)
-    Diff                   · to read  /show diff-1
-    Verify                 ✔ passed   /show verify-1
-    RED proof              ✔ proven   /show red-1
-    Review                 ✔ APPROVE  /show review-1
-    Policy                 agents never commit · 1 accepted risk (connector.write)
-    Read this session      ✔ diff-1  · verify-1  · red-1  · review-1  ✔ plan
+The approval uses the same branch and tree checks as `taskquoin approve --expect`. If your working tree differs from
+the one that was reviewed, Taskquoin verifies and reviews the new tree before asking again. The control store is
+outside the agents' write permissions. See [ADR-0015](../adr/0015-console-human-only.md).
 
-    Approver               alice (via taskquoin console)
-Retype 909645eeb0a1 to approve (Enter to cancel): 909645eeb0a1
-```
+The console discards keystrokes entered before the prompt appeared, including input entered during a long run.
+An Enter included in a paste does not submit the form. The timeline shows the actual steps and their local times.
 
-What happens, step by step:
 
-1. **The run must be waiting for that gate.** `/approve commit` on a run waiting for the plan answers
-   `run … is not waiting for the commit approval (it is waiting for: plan)` and asks for nothing. `/approve` with
-   anything other than `plan` or `commit` prints its usage.
-2. **Your name is asked once per session**, *before* the hash, so that the last thing you type before approving is the
-   hash. It is recorded with the approval as `alice (via taskquoin console)`, which tells a reader which door was used.
-   A line starting with `/` is never accepted as a name: it cancels (`cancelled: a command is not a name — nothing is
-   approved.`). Later `/approve` calls in the same session do not ask again.
-3. **The pending approval is re-read** just before it is shown. The screen says what the approval is **bound to**, as
-   the run recorded it: the hash of the plan, or the git tree that Verify and the review saw. It lists **what there is
-   to read** with the state of each item (to read, passed, failed, proven…: `plan`, `critique`, or `diff`, `verify`,
-   `RED proof`, `review`, and `Ignored files` with `outside the diff` when the agent created, changed or removed
-   git-ignored files: they are not in the diff, not verified and not committed), **what you read in this session**
-   with `/show`, the policy (agents never commit, the accepted risks) and the approver. "Read this session" is
-   a reminder, not a gate: the typed hash is the gate.
-4. **You retype the 12-character hash.** An empty line cancels (`cancelled: nothing is approved.`). Any other text that is
-   not exactly the hash answers `the hash does not match: nothing is approved.`, and nothing happens.
-5. **The pending approval is read again after your last key.** If it changed since the screen was shown (another session
-   approved, or a re-review recorded a new tree), nothing is approved: `the tree waiting for approval changed after it
-   was shown: nothing is approved — run /approve commit again to see the new one.` (or the same for the plan).
-6. **Otherwise the console runs the same approval as `taskquoin approve <run> <gate> --expect <hash>`**, with the same
-   checks and the same messages, and prints the result. On another branch it answers `switch to taskquoin/<run id>
-   first`. If your working tree differs from the tree that was reviewed (an untracked file, a `coverage/` folder left by
-   a local test run), the approval is recorded and the commit step sees the difference: it re-verifies and re-reviews the
-   new tree, commits nothing, and waits for a new approval (`working tree changed after approval — re-verified and
-   re-reviewed; approve the new tree`); `/approve commit` again shows the new tree. For the plan, the run continues
-   through implementation, Verify and review and stops at the commit gate; for the commit, it prints the commit.
-
-![A console session: /show diff-1, then /approve commit shows what is bound, what to read and what was read, cancelled at the retype](../assets/screens/en/console-approve.svg)
-
-The timeline (`/status`, and the steps shown after `/run`) lists the real steps of the run with their state, the agent
-that ran, the duration and the artifact to read. **Times are your local clock** (the timezone of your machine), not UTC.
-
-> [!WARNING]
-> Read before you retype. The hash binds your approval to the artifact (the plan, or the git tree), but only reading it
-> makes the approval meaningful. The console cannot read for you.
-
-### Why the console is human-only
-
-The console is never installed as slash commands inside Claude Code or Codex, where a model could type them
-([ADR-0015](../adr/0015-console-human-only.md)). The boundary that really matters is the control store: agents cannot
-write to it, so they cannot approve at all. The console makes the human path safe on top of that: nothing starts without
-a `/`, and an approval needs your name and the retyped hash.
-
-### Type-ahead is discarded
-
-A `/run` can take minutes. Anything you type while it works is waiting in the terminal's buffer, and it must not answer
-an approval question that appears later. In a terminal, lines typed before a prompt is shown are **discarded** with a
-notice:
-
-```text
-(2 lines typed before the prompt were ignored)
-```
-
-So an approval is always answered after the question has been displayed, never by keys pressed earlier.
 
 ## Ctrl+C, quitting and input you did not mean to send
 

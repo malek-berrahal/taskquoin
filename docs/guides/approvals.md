@@ -45,10 +45,13 @@ approval cannot slip in.
 
 ## The flow: status, show, approve
 
-In a terminal, the shortest path is three words: `taskquoin show plan` reads the plan of the run that waits,
-`taskquoin approve` shows the waiting gate and its hash and asks you to retype its 12 characters (the approver is your
-`git config user.name`). The run id, the gate, `--expect` and `--as` are only needed in scripts; the steps below show
-the full commands.
+In a terminal, run `taskquoin approve` when a gate is waiting. It opens the viewer for the pending artifact.
+Read the whole plan or every file in the current diff, then press `p` to open the form. Choose **Approve the plan**
+for the plan or enter the word shown for the commit. The approver defaults to `git config user.name` and can be set
+with `--as`.
+
+The examples below show the explicit hash workflow used by scripts. Read with `show`, get the hash from `status`, and
+pass it to `approve --expect`. Noninteractive CLI approval requires `--expect`.
 
 Start the run. It stops at the plan gate:
 
@@ -118,33 +121,24 @@ command is the real Taskquoin CLI.
 
 ## Approving in the console
 
-`taskquoin` with no arguments opens the interactive console. It starts nothing unless a line begins with `/`:
+Open `/plan` or `/diff` to read the current plan or the latest attempt's diff. Use `p` in the viewer to open the
+approval form, or return to the console and run `/approve`. For the plan, choose **Approve the plan** and press Enter.
+**Later** is selected by default. For the commit, type the word shown and press Enter separately. You can also enter
+a 12–64 digit hexadecimal prefix of the displayed tree fingerprint.
 
-```
-taskquoin [235eaf ◆ plan] › /approve plan
-Your name (recorded in the approval): alice
-  ◆ Plan approval  run 235eaf
-    Bound to the plan  964c04e09ebe   (964c04e09ebe1c44125a…)
-    Plan               · to read  /show plan
-    Critique           ✔ APPROVE  /show challenge
-    Policy             agents never commit · 1 accepted risk (connector.write)
-    Read this session  ✔ plan  · challenge
+Every line of the plan or of every file in the current diff must have appeared on screen. Long lines wrap by default
+during approval review. Jumping straight to the end can leave lines unread. The viewer also offers supporting evidence
+such as the challenge, Verify, RED proof and review. Reading those documents is optional for opening the form.
 
-    Approver           alice (via taskquoin console)
-Retype 964c04e09ebe to approve (Enter to cancel): 964c04e09ebe
-```
+The console marks artifacts as read to the end, displayed, or to read. A plain `/show` only marks the exact artifact
+as displayed. In a plain console (`TASKQUOIN_PLAIN=1`, `TERM=dumb`, piped input, or less than 40 × 12), use
+`/show` to display the full artifact, then `/approve` and enter its pending hash prefix (12–64 hex digits).
+A read in the Dashboard belongs to that Dashboard session.
 
-`/approve` asks for your name once per session, then shows what the approval is bound to, what there is to read (with
-the ignored files the agent changed, when there are) and what you read in this session with `/show`. It approves
-**only when you retype the hash**. Enter cancels; a different hash prints `the hash does not match: nothing is
-approved.` Your name is recorded as `<name> (via taskquoin console)`. After your last key the pending approval is read
-again: if it changed since the screen was shown, nothing is approved. Otherwise the console calls the same approval as
-`taskquoin approve --expect`, with the same refusals as in the table below.
+The approver defaults to `git config user.name` and is editable with `/as <name>`. Taskquoin checks the pending binding
+again after your last keystroke. If the artifact changed, read the current version before approving.
 
-![/show diff-1 and /approve commit in the console](../assets/screens/en/console-approve.svg)
-
-The console is never installed as commands inside Claude Code or Codex: a model must not be able to type your
-approvals. The real boundary is the control store, which agents cannot write.
+The control store is outside the agents’ writable sandbox. Only the human can record an approval.
 
 ## Refusals
 
@@ -171,7 +165,7 @@ with a new hash. In this second round there are no more automatic reworks: you r
 ## What an approval records
 
 - In the run state (in the control store, outside the repository): `approvedBy`, the time, and the bound hash, for each gate, plus an
-  `approval` event in the run's log. `approvedBy` is the `--as` value, or `<name> (via taskquoin console)`.
+  `approval` event in the run's log with the approval method (`viewer` or `expect`). `approvedBy` is the `--as` value, or `<name> (via taskquoin console)`.
 - In the commit message, as trailers:
 
 ```

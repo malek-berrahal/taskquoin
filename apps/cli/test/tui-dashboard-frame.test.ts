@@ -237,8 +237,7 @@ test('help: fits 40 × 12, names every key of the table, says no key approves, r
   const flat = lines.join('\n');
   for (const k of KEY_TABLE) for (const part of k.keys.split(' ')) assert.ok(flat.includes(part), `help names ${part}`);
   const words = norm(lines.map((l) => l.replace(/[│╭╮╰╯─]/g, ' ')));
-  assert.match(words, /no key approves on its own/);
-  assert.match(words, /hash typed/);
+  assert.match(words, /No key approves alone: read it all, then choose or type the word\./);
   assert.match(words, /\/approve/);
   assert.ok(lines[0]!.includes('Taskquoin'), 'the top bar stays');
   assert.match(lines.at(-1)!, / r runs| r a d l v p/, 'the footer stays');
@@ -288,8 +287,10 @@ test('key bars: the squad office and the approval centre have their own, read fr
   const m = model('waiting-commit');
   const office = renderDashboard(m, ui({ squad: true }), c, NOW);
   assert.match(office.at(-1)!, /^ s back {2}d diff {2}v verify {2}p approvals {2}r runs {2}a agents {2}l log {2}\? help {2}q quit/);
-  const center = (state: 'form' | 'stale' | 'closed') => renderDashboard(m, ui({ screen: 'center', center: { render: (_c, h) => Array<string>(h).fill('x'), state: () => state } }), c, NOW);
-  assert.match(center('form').at(-1)!, /^ Enter send {2}Esc cancel {2,}Approving needs the hash typed: no key approves on its own\.$/);
+  const center = (state: 'unread' | 'choice' | 'form' | 'stale' | 'closed') => renderDashboard(m, ui({ screen: 'center', center: { render: (_c, h) => Array<string>(h).fill('x'), state: () => state } }), c, NOW);
+  assert.match(center('form').at(-1)!, /^ Enter send {2}Esc cancel {2,}No key approves alone: read it all, then choose or type the word\.$/);
+  assert.match(center('unread').at(-1)!, /^ d read {2}Esc Later /);
+  assert.match(center('choice').at(-1)!, /^ ↑↓ choose {2}Enter confirm {2}Esc Later /);
   assert.match(center('stale').at(-1)!, /^ d diff {2}q Esc back /);
   assert.match(center('closed').at(-1)!, /^ q Esc back /);
   assert.equal(center('form').length, 40); assert.equal(center('form').filter((l) => l === 'x').length, 37, 'the form keeps every row but the top bar, its blank line and the key bar');

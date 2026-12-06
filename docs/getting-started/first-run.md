@@ -418,8 +418,9 @@ your approval (a retry, another process, a compromised tool), the hash would no 
 It is also what the commit records, so anyone can audit later what a person approved.
 
 > [!NOTE]
-> `--expect` is not a password. It is a proof that you looked at the artifact the system is about to act on: you copy
-> it from `status` after reading. In the [console](console.md), you retype it to confirm.
+> In a terminal, `taskquoin approve` opens the viewer for the pending gate. Read the entire plan and choose
+> **Approve the plan**. At the commit gate, read every file in the diff and type the displayed word. The commands
+> below illustrate explicit hash approval. `--expect` binds your approval to the plan or tree you inspected.
 
 Approve:
 
@@ -615,7 +616,7 @@ $ taskquoin dashboard
 
 Press `d` to read the diff: `/` searches, `n` and `N` jump between matches, and a file counts as read once you have scrolled to its end.
 
-Press `p` to open the approval center. No key approves by itself: you type your name, then retype the 12 characters of the hash. Quit with `q`; a run you approved keeps going. [Dashboard guide](../guides/dashboard.md).
+Press `p` to open the approval center. Read the pending artifact in the Dashboard viewer first. Then choose **Approve the plan** or enter the displayed word for the commit. Quit with `q`; a run you approved keeps going. [Dashboard guide](../guides/dashboard.md).
 
 ## When things do not go as planned
 

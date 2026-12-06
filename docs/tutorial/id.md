@@ -347,7 +347,7 @@ Approve it:  taskquoin approve run-20261122T132108-d17040 plan --expect 964c04e0
 `964c04e09ebe` adalah awal dari SHA-256 file rencana yang baru Anda baca. Menyetujui tidak berarti "saya menyetujui run ini"; artinya "saya menyetujui **rencana yang hash-nya 964c04e09ebe**". Jika rencana dapat berubah antara saat Anda membaca dan saat Anda menyetujui (percobaan ulang, proses lain, alat yang dibobol), hash tidak akan cocok lagi dan Taskquoin akan menolak. Hash itu juga yang dicatat dalam commit, sehingga siapa pun dapat mengaudit di kemudian hari apa yang disetujui seseorang.
 
 > [!NOTE]
-> `--expect` bukan kata sandi. Ia adalah bukti bahwa Anda telah melihat artefak yang akan ditindaklanjuti sistem: Anda menyalinnya dari `status` setelah membaca. Di [konsol](../getting-started/console.md), Anda mengetik ulang untuk mengonfirmasi.
+> Di terminal, `taskquoin approve` membuka dokumen yang menunggu persetujuan. Baca seluruh rencana lalu pilih untuk menyetujuinya. Untuk menyetujui commit, baca setiap berkas dalam diff lalu ketik kata yang ditampilkan.
 
 Setujui:
 
@@ -520,7 +520,7 @@ $ taskquoin dashboard
 
 Tekan `d` untuk membaca diff: `/` mencari, `n` dan `N` melompat antar hasil, dan sebuah berkas dianggap sudah dibaca setelah Anda menggulir sampai akhirnya.
 
-Tekan `p` untuk membuka pusat persetujuan. Tidak ada tombol yang menyetujui sendiri: Anda mengetik nama Anda, lalu mengetik ulang 12 karakter hash. Keluar dengan `q`; run yang sudah disetujui tetap berjalan. [Panduan Dashboard (dalam bahasa Inggris)](../guides/dashboard.md).
+[Panduan Dashboard (dalam bahasa Inggris)](../guides/dashboard.md).
 
 Tekan `s` untuk melihat tim bekerja: Archi (rencana), Bino (kode, dengan berkas yang sedang dikerjakan dan `+/−`-nya) dan Pipo (kritik), langkah nyata run, dan log. Konsol (`taskquoin`) menampilkan tim yang sama di bawah sebuah run selama ia bekerja.
 

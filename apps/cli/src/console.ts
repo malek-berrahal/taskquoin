@@ -1,9 +1,10 @@
 /**
  * `taskquoin console` — an interactive shell over the existing commands (no new workflow logic).
  * Human-only by design: a request typed as plain text starts a run only after a question whose default answer is No
- * (owner decision 2026-12-06; Enter alone starts nothing), and `/approve` approves ONLY when the human types or pastes
- * the pending hash after it was shown. It is never installed as slash commands INSIDE Claude Code or Codex, where a model
- * could type them. The real boundary stays the control store: agents cannot write it, so they cannot approve at all.
+ * (owner decision 2026-12-06; Enter alone starts nothing), and `/approve` approves by reading (ADR-0020): the plan or
+ * the diff read to the end in the reader (`/plan`, `/diff`), then a choice whose default is "Later" (plan) or the code
+ * word typed (commit). Where no reader can open (a script, TERM=dumb, plain mode) the fingerprint is typed, as with
+ * `--expect`. It is never installed as slash commands INSIDE Claude Code or Codex, where a model could type them. The real boundary stays the control store: agents cannot write it, so they cannot approve at all.
  */
 import { projectSquad, type GateVerdict, type RunView, type SquadMember } from '@taskquoin/application';
 import { n as nz, type Neutral } from './tui/neutral.ts';
@@ -17,6 +18,8 @@ import { choiceAnswer, choiceSummary, choiceTyped, type ChoiceModel } from './tu
 import { renderFooter } from './tui/components/status-bar.ts';
 import { barKeys } from './tui/keymap.ts';
 import { alignColumns, displayWidth } from './i18n/width.ts';
+import { approveByReading, type ReadMark, type ReadRecord } from './approve-reading.ts';
+import { readLine, type Reading, type ViewOutcome } from './view-cli.ts';
 export interface ConsoleIO {
   /** Show `question` and return the next line typed, or undefined at end of input. `bar`: the key bar to draw under it, where the cursor may move. */
   ask(question: string, o?: { bar?: string }): Promise<string | undefined>;
@@ -24,6 +27,10 @@ export interface ConsoleIO {
   terminal?: boolean;
   /** The choice prompt with the arrows, where the cursor may move; absent, the question is asked in lines and answered by typing. */
   choose?(m: ChoiceModel): Promise<number>;
+  /** The choice that can approve the plan: the arrows, with the Enter guards (see `enterGuard`). Absent: the code word is typed instead. */
+  confirm?(m: ChoiceModel): Promise<number>;
+  /** A typed line and whether its Enter came by itself (never the Enter of a paste). Absent: `ask`, whose Enter cannot be told apart. */
+  askWord?(question: string): Promise<{ text: string | undefined; alone: boolean }>;
   out(s?: string): void;
   err(s: string): void;
   /** Told whenever the current run changes (the Tab completer needs it). */
@@ -34,8 +41,13 @@ export interface ConsoleCommands {
   run(request: string): Promise<{ code: number; runId?: string }>;
   status(run?: string): Promise<number>;
   show(run: string, artifact?: string): Promise<number>;
-  approve(run: string, gate: 'plan' | 'commit', expect: string, as: string): Promise<number>;
+  approve(run: string, gate: 'plan' | 'commit', expect: string, as: string, mark?: ReadRecord): Promise<number>;
   resume(run: string): Promise<number>;
+  /** `/plan`, `/diff`: the full-screen reader in its own process; what it read comes back as its result. */
+  view?(run: string, what: Reading): Promise<ViewOutcome>;
+  /** The reader can open here, now (a terminal where the cursor may move, not plain mode, at least 40 × 12). */
+  canView?(): boolean;
+  artifactSha?(run: string, artifact: string): string | undefined;
   /** `/dashboard`: the live screen in its own process (the console waits, then draws its prompt again). */
   dashboard(run?: string): Promise<number>;
   doctor(): Promise<number>;
@@ -44,7 +56,7 @@ export interface ConsoleCommands {
   /** `/upgrade [auto|path|install]`: `ask` reads the confirmation line from the console. */
   upgrade(arg: string, ask: (q: string) => Promise<string | undefined>): Promise<number>;
   /** The gate a run waits for and the exact hash to approve, if any. */
-  pending(run: string): { gate: 'plan' | 'commit'; binding: string } | undefined;
+  pending(run: string): { gate: 'plan' | 'commit'; binding: string; artifact?: string } | undefined;
   /** Run ids, oldest first (ids sort by time). */
   runs(): string[];
   /** Artifact names of a run (for Tab completion of `/show`). */
@@ -113,8 +125,10 @@ const COMMAND_TABLE: readonly [string, DocKey | '', DocKey, Category][] = [
   ['/use', '', 'console.doc.use', 'run'],
   ['/status', '', 'console.doc.status', 'run'],
   ['/resume', '', 'console.doc.resume', 'run'],
+  ['/plan', '', 'console.doc.plan', 'review'],
+  ['/diff', '', 'console.doc.diff', 'review'],
   ['/show', 'console.doc.show.args', 'console.doc.show', 'review'],
-  ['/approve', '', 'console.doc.approve', 'review'],
+  ['/approve', '', 'console.doc.approveReading', 'review'],
   ['/as', 'console.doc.as.args', 'console.doc.as', 'review'],
   ['/dashboard', '', 'console.doc.dashboard', 'review'],
   ['/agents', '', 'console.doc.agents', 'diagnose'],
@@ -355,8 +369,8 @@ export function matchesBinding(typed: string, binding: string): string | undefin
  * The key bar under the prompt: what to type next, the waiting approval first. When it is narrow the labels go before
  * the keys; if the keys alone are still too wide, the least useful entries go — never /help nor /quit, the last two.
  */
-export function consoleKeyBar(waiting: { gate: 'plan' | 'commit'; artifact?: string } | undefined, caps: Caps): string {
-  const keys = barKeys('console', caps, waiting?.gate ?? 'idle').map(([k, l]): [string, string] => (k === '/show' && waiting?.artifact ? [`/show ${nz(waiting.artifact)}`, l] : [k, l]));
+export function consoleKeyBar(waiting: { gate: 'plan' | 'commit' } | undefined, caps: Caps): string {
+  const keys = barKeys('console', caps, waiting?.gate ?? 'idle');
   const bare = () => keys.reduce((w, [k]) => w + 1 + displayWidth(k), 0);
   while (keys.length > 2 && bare() > caps.columns) keys.splice(keys.length - 3, 1);
   return renderFooter(keys, '', caps);
@@ -369,7 +383,24 @@ export interface ConsoleStart {
 
 export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: string, caps: Caps = PLAIN, start: ConsoleStart = {}): Promise<number> {
   let current: string | undefined;
-  const read = new Map<string, Set<string>>(); // artifacts the human showed with /show, per run, this session
+  const shown = new Map<string, Map<string, ReadRecord>>();
+  // artifacts read TO THE END in the reader, per run, this session (✔), with the pending hash each was bound to
+  const readEnd = new Map<string, Map<string, ReadMark>>();
+  const shownNames = (r: string): Set<string> => new Set(
+    [...(shown.get(r) ?? [])].filter(([name, record]) => !cmd.artifactSha || cmd.artifactSha(r, name) === record.sha).map(([name]) => name),
+  );
+  const recordShown = (r: string, name: string, sha: string): void => {
+    const records = shown.get(r) ?? new Map<string, ReadRecord>();
+    records.set(name, { name, sha, state: 'displayed' });
+    shown.set(r, records);
+  };
+  const markFor = (r: string, artifact: string): ReadMark | undefined => {
+    const sha = cmd.artifactSha?.(r, artifact);
+    return readEnd.get(r)?.get(sha ?? artifact);
+  };
+  const readNames = (r: string): Set<string> => new Set(
+    [...(readEnd.get(r)?.values() ?? [])].filter((m) => markFor(r, m.name) === m).map((m) => m.name),
+  );
   let approver: string | undefined;
   let fromGit = false; // the approver is git's user.name (shown as such, /as changes it)
   let failed = false; // exit code of the session: 1 if any command or approval failed (scripts must see it)
@@ -400,8 +431,48 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
   };
   const diffOf = (r: string): string | undefined => (cmd.artifacts?.(r) ?? []).filter(a => /^diff-\d+$/.test(a)).sort((a, b) => Number(a.slice(5)) - Number(b.slice(5))).at(-1);
   const show = async (r: string, artifact: string | undefined): Promise<void> => {
+    const sha = artifact && cmd.artifactSha?.(r, artifact);
     const code = await cmd.show(r, artifact); track(code);
-    if (code === 0 && artifact) read.set(r, (read.get(r) ?? new Set()).add(artifact)); // only what was really shown
+    if (code === 0 && artifact && (!cmd.artifactSha || (sha && cmd.artifactSha(r, artifact) === sha))) {
+      recordShown(r, artifact, sha || '');
+    }
+  };
+  const canView = (): boolean => !!cmd.view && !!io.terminal && !!cmd.canView?.();
+  /**
+   * `/plan`, `/diff`: the reader in its own process, then one line that says what was read. Where it cannot open
+   * (a script, TERM=dumb, plain mode, a terminal under 40 × 12) the plain text is printed, with a line that says so.
+   * Returns 'approve' when the human pressed `p` there: the caller opens the form (the key never approves).
+   */
+  const reading = async (r: string, what: Reading): Promise<'approve' | undefined> => {
+    if (!canView()) {
+      const artifact = what === 'plan' ? 'plan' : diffOf(r);
+      if (!artifact || !(cmd.artifacts?.(r) ?? [artifact]).includes(artifact)) { fail(what === 'diff' ? t('reading.noDiff') : t('reading.nothing', { what })); return undefined; }
+      io.out(t('reading.fallback', { artifact: nz(artifact) }));
+      await show(r, artifact);
+      return undefined;
+    }
+    io.out(t('reading.opening', { what })); // the reader takes about a second to draw
+    const o = await cmd.view!(r, what);
+    if (!o.result) { failed = true; if (o.code === 0 || o.code === 127) io.err(t('reading.noResult')); return undefined; }
+    track(o.code);
+    const res = o.result;
+    if (res.shown) recordShown(r, res.artifact, res.hash);
+    else if (res.readToEnd && res.binding) {
+      const records = readEnd.get(r) ?? new Map<string, ReadMark>();
+      records.set(cmd.artifactSha ? res.hash : res.artifact, { name: res.artifact, sha: res.hash, binding: res.binding, state: 'read' });
+      readEnd.set(r, records);
+    }
+    io.out(readLine(res, caps));
+    return res.next;
+  };
+  /** A typed line whose Enter came by itself; a paste that carried its Enter submits nothing and is asked again (3 times at most). */
+  const askAlone = async (question: string): Promise<{ text: string | undefined } | 'burst'> => {
+    for (let bursts = 0; ; ) {
+      const a = io.askWord ? await io.askWord(question) : { text: await io.ask(question), alone: true };
+      if (a.text === undefined || a.alone || a.text.trim() === '') return { text: a.text };
+      if (++bursts >= 3) return 'burst';
+      io.out(t('reading.word.enterAlone'));
+    }
   };
 
   /** `/approve [plan|commit]`: the form of the waiting gate. True once `approve` accepted it; 'eof' when the input ended. */
@@ -421,33 +492,64 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
       if (n.startsWith('/')) { fail(t('console.cancelledCommand')); return false; }
       if (n) { approver = n; fromGit = false; }
     }
+    const viaConsole = `${approver} (via taskquoin console)`;
+    const body = (binding: string): boolean => {
+      const view = cmd.approval(r);
+      if (!view) return false;
+      io.out(renderApproval({ run: view.run, gate, binding, read: readNames(r), shown: shownNames(r), reader: canView(), acceptedRisks: view.acceptedRisks, approver: approver! }, caps).join('\n'));
+      if (fromGit) io.out(t('console.approverFromGit', { name: nz(approver!) }));
+      return true;
+    };
+    if (canView()) {
+      // Approve by reading (ADR-0020): read to the end in the reader, then the choice (plan) or the code word (commit).
+      const artifact = (): string | undefined => first.artifact ?? (gate === 'plan' ? 'plan' : diffOf(r));
+      const outcome = await approveByReading({
+        gate, pending: () => cmd.pending(r),
+        mark: () => { const a = artifact(); return a ? markFor(r, a) : undefined; },
+        read: async () => { await reading(r, gate === 'plan' ? 'plan' : 'diff'); },
+        choose, ...(io.confirm ? { confirm: async (m) => { const i = await io.confirm!(m); io.out(choiceSummary(m, i, caps)); return i; } } : {}),
+        askWord: io.askWord ?? (async (q) => ({ text: await io.ask(q), alone: true })),
+        form: (binding) => { body(binding); },
+        out: (l) => io.out(l), fail,
+        approve: async (expect, mark) => { const code = await cmd.approve(r, gate, expect, viaConsole, mark); track(code); return code; },
+      });
+      return outcome === 'eof' ? 'eof' : outcome === 'approved';
+    }
     const p = cmd.pending(r); // re-read right before showing it: what is shown is what can be approved
     if (!p || p.gate !== gate) { fail(t('console.notWaitingAnymore', { run: r, gate })); return false; }
-    const shown = cmd.approval(r);
-    if (!shown) { fail(t('console.notWaitingAnymore', { run: r, gate })); return false; }
+    // No reader here (a script, TERM=dumb, plain mode, a small terminal): the fingerprint is typed, as with --expect.
     // The screen shows the binding recorded in the run (the plan's hash, the reviewed tree). The working tree, the
     // branch and the hash are checked by `approve` itself, as for `taskquoin approve`: no console-only logic (ADR-0015 §1).
+    const name = p.artifact ?? (gate === 'plan' ? 'plan' : diffOf(r));
+    const displaySha = name && cmd.artifactSha?.(r, name);
+    if (cmd.artifactSha) {
+      if (!name || !displaySha) { fail(t('reading.nothing', { what: gate === 'plan' ? 'plan' : 'diff' })); return false; }
+      if (!shownNames(r).has(name)) await show(r, name);
+      if (shown.get(r)?.get(name)?.sha !== displaySha) { fail(t(gate === 'plan' ? 'reading.changed.plan' : 'reading.changed.commit')); return false; }
+    }
     const short = p.binding.slice(0, 12);
-    io.out(renderApproval({ run: shown.run, gate, binding: p.binding, read: read.get(r) ?? new Set(), acceptedRisks: shown.acceptedRisks, approver }, caps).join('\n'));
-    if (fromGit) io.out(t('console.approverFromGit', { name: nz(approver) }));
+    if (!body(p.binding)) { fail(t('console.notWaitingAnymore', { run: r, gate })); return false; }
     // The fingerprint alone on its line, no indent, no punctuation: a double click selects it. Pasting it is allowed.
     io.out(t('console.fingerprint.intro'));
     io.out(nz(short));
-    const typed = (await io.ask(t('console.fingerprint.prompt')))?.trim();
+    const answer = await askAlone(t('console.fingerprint.prompt'));
+    if (answer === 'burst') { fail(t('reading.word.burstRefused')); return false; }
+    const typed = answer.text?.trim();
     if (!typed) { io.out(t('console.cancelled')); return false; }
     const hash = matchesBinding(typed, p.binding);
     if (!hash) { fail(t('console.hashMismatch')); return false; }
     // What was shown is what is approved: the pending binding is read again after the last keystroke (AC-6).
     const now = cmd.pending(r);
     if (!now || now.gate !== gate) { fail(t('console.notWaitingAnymore', { run: r, gate })); return false; }
-    if (now.binding !== p.binding) { fail(t(gate === 'commit' ? 'console.treeChanged' : 'console.planChanged')); return false; }
-    const code = await cmd.approve(r, gate, hash, `${approver} (via taskquoin console)`); track(code);
+    if (now.binding !== p.binding || (name && displaySha && cmd.artifactSha?.(r, name) !== displaySha)) { fail(t(gate === 'commit' ? 'console.treeChanged' : 'console.planChanged')); return false; }
+    const displayed: ReadRecord | undefined = name && displaySha ? { name, sha: displaySha, binding: p.binding, state: 'displayed' } : undefined;
+    const code = await cmd.approve(r, gate, hash, viaConsole, displayed); track(code);
     return code === 0;
   };
 
   /**
    * After a run stopped at a gate, at a terminal: read, open the approval form, or later. The choice only routes: the
-   * form still needs the fingerprint typed or pasted, so no key approves. Not asked of a script (piped input).
+   * form still needs the artifact read to the end and its own gesture, so no key approves. Not asked of a script (piped input).
    */
   const gateQuestion = async (r: string): Promise<'eof' | undefined> => {
     if (!io.terminal) return undefined;
@@ -455,12 +557,12 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
     for (;;) {
       const p = cmd.pending(r);
       if (!p) return undefined;
-      const artifact = p.gate === 'plan' ? 'plan' : diffOf(r);
       const m: ChoiceModel = { question: t(p.gate === 'plan' ? 'console.gate.planReady' : 'console.gate.commitReady'),
         options: [t(p.gate === 'plan' ? 'console.gate.readPlan' : 'console.gate.readDiff'), t('console.gate.approve'), t('console.gate.later')], initial, cancel: 2 };
       const pick = await choose(m);
-      if (pick === 0) { await show(r, artifact); initial = 1; continue; }
-      if (pick !== 1) return undefined;
+      // `p` in the reader asks for the form, like the second option: the key opens it, it never approves
+      if (pick === 0) { if ((await reading(r, p.gate === 'plan' ? 'plan' : 'diff')) !== 'approve') { initial = 1; continue; } }
+      else if (pick !== 1) return undefined;
       const ok = await approveFlow(r, []);
       if (ok === 'eof') return 'eof';
       if (!ok) return undefined; // refused or cancelled: back to the prompt, whose key bar still names /approve
@@ -483,8 +585,7 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
     if (carry !== undefined) { line = carry; carry = undefined; }
     else {
       const waiting = current ? cmd.pending(current) : undefined;
-      const artifact = waiting && current ? (waiting.gate === 'plan' ? 'plan' : diffOf(current)) : undefined;
-      line = await io.ask(promptFor(current, waiting?.gate), { bar: consoleKeyBar(waiting ? { gate: waiting.gate, ...(artifact ? { artifact } : {}) } : undefined, caps) });
+      line = await io.ask(promptFor(current, waiting?.gate), { bar: consoleKeyBar(waiting ? { gate: waiting.gate } : undefined, caps) });
     }
     if (line === undefined) return exit();
     let text = line.trim();
@@ -527,6 +628,13 @@ export async function runConsole(io: ConsoleIO, cmd: ConsoleCommands, banner?: s
       }
       case 'status': { const r = needRun(); if (r) track(await cmd.status(r)); break; }
       case 'show': { const r = needRun(); if (r) await show(r, rest[0]); break; }
+      case 'plan': case 'diff': {
+        const r = needRun(); if (!r) break;
+        if ((await reading(r, name)) !== 'approve') break;
+        const ok = await approveFlow(r, []);
+        if (ok === 'eof' || (ok && (await gateQuestion(r)) === 'eof')) return exit();
+        break;
+      }
       case 'resume': {
         const r = needRun(); if (!r) break;
         const code = await cmd.resume(r); track(code);

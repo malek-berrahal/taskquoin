@@ -62,7 +62,7 @@ for (const { code } of LANGUAGES.filter((l) => l.code !== 'en')) {
 test('every dashboard key (R3 and R4: viewer, approval center, quit question) and the keys of its command exist in all 22 catalogs (plural bases through their _other form)', () => {
   const keys = Object.keys(english).filter((k) => k.startsWith('dashboard.') || ['console.doc.dashboard', 'cli.help.dashboard', 'approval.approver.dashboard'].includes(k));
   assert.ok(keys.length >= 140, `found ${keys.length}`);
-  for (const k of ['dashboard.viewer.titleDiff', 'dashboard.center.retype', 'dashboard.quit.body', 'dashboard.childContinues', 'dashboard.frame.openCenter', 'dashboard.help.center']) assert.ok(keys.includes(k), k);
+  for (const k of ['dashboard.viewer.titleDiff', 'dashboard.center.retype', 'dashboard.quit.body', 'dashboard.childContinues', 'dashboard.frame.openCenter', 'dashboard.help.readBeforeApprove']) assert.ok(keys.includes(k), k);
   for (const { code } of LANGUAGES.filter((l) => l.code !== 'en')) {
     const cat = load(code);
     const missing = keys.filter((k) => !(k in cat) && !(k.endsWith('_one') && k.replace(/_one$/, '_other') in cat));

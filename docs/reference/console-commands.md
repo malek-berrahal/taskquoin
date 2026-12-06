@@ -62,8 +62,10 @@ menu, so that no escape code is written at all.
 | `/runs` | | Lists the runs. | `taskquoin status` |
 | `/use` | `<run>` | Selects the current run (a run id from `/runs`). | |
 | `/status` | | Shows the history of the current run and what to approve. | `taskquoin status <run>` |
+| `/plan` | | Opens the plan and challenge in the viewer. | `taskquoin view <run> plan` |
+| `/diff` | | Opens the latest diff and its supporting evidence in the viewer. | `taskquoin view <run> diff` |
 | `/show` | `[<artifact>]` | Lists the artifacts of the current run, or prints one (`plan`, `diff-N`, `verify-N`, `red-N`...). | `taskquoin show <run> [<artifact>]` |
-| `/approve` | `<plan\|commit>` | Approves the pending gate after you retype its hash. | `taskquoin approve` |
+| `/approve` | `<plan\|commit>` | Opens approval for the pending gate after review. | `taskquoin approve` |
 | `/resume` | | Resumes the current run if it was interrupted. | `taskquoin resume <run>` |
 | `/dashboard` | | Opens the live, read-only [Dashboard](../guides/dashboard.md) on the current run, in its own process; the console draws its prompt again when you quit it (`q`). Needs a terminal: without one it prints the refusal and the console goes on. | `taskquoin dashboard` |
 | `/agents` | | Lists the agents with their runtime, capabilities and skills. | |
@@ -88,43 +90,23 @@ Details:
 
 ## Approving in the console
 
-`/approve plan` and `/approve commit` are deliberately slower than the CLI so that the last thing you type is the hash:
+Open `/plan` or `/diff` to read the current plan or the latest attempt's diff. Use `p` in the viewer to open the
+approval form, or return to the console and run `/approve`. For the plan, choose **Approve the plan** and press Enter.
+**Later** is selected by default. For the commit, type the word shown and press Enter separately. You can also enter
+a 12–64 digit hexadecimal prefix of the displayed tree fingerprint.
 
-1. The gate must be the one the run is waiting for; otherwise the console says which gate it waits for, or that it is not
-   waiting.
-2. The first time in a session, it asks for **your name**. A line starting with `/` is never taken as a name (it cancels).
-   The name is recorded as `<name> (via taskquoin console)`.
-3. It shows what the approval is **bound to**, as the run recorded it (the plan's hash, or the git tree Verify and the
-   review saw), then **what there is to read** with the state of each item and its `/show` hint: for the plan, `plan`
-   and the critique; for the commit, `diff-N`, `verify-N`, `red-N`, `review-N`, and `ignored-N` (**Ignored files**,
-   `outside the diff`, amber) when the agent created, changed or removed git-ignored files. Then **what you read in this
-   session** with `/show`, the policy line and the approver.
-4. It asks you to **retype the hash**. Empty input cancels; a different hash approves nothing.
-5. After your last key it reads the pending approval again. If it changed since the screen was shown, nothing is
-   approved: `the tree waiting for approval changed after it was shown: nothing is approved — run /approve commit again
-   to see the new one.` (or the same for the plan). Otherwise it calls the same approval as `taskquoin approve <run>
-   <gate> --expect <hash>`, with the same checks and messages: another branch gives `switch to taskquoin/<run id>
-   first`, and a working tree that differs from the reviewed one (an untracked file, say) is re-verified and
-   re-reviewed before any commit, then waits for a new approval.
+Every line of the plan or of every file in the current diff must have appeared on screen. Long lines wrap by default
+during approval review. Jumping straight to the end can leave lines unread. The viewer also offers supporting evidence
+such as the challenge, Verify, RED proof and review. Reading those documents is optional for opening the form.
 
-```text
-taskquoin [235eaf ◆ plan] › /approve plan
-Your name (recorded in the approval): alice
-  ◆ Plan approval  run 235eaf
-    Bound to the plan  964c04e09ebe   (964c04e09ebe1c44125a…)
-    Plan               · to read  /show plan
-    Critique           ✔ APPROVE  /show challenge
-    Policy             agents never commit · 1 accepted risk (connector.write)
-    Read this session  ✔ plan  · challenge
+The console marks artifacts as read to the end, displayed, or to read. A plain `/show` only marks the exact artifact
+as displayed. In a plain console (`TASKQUOIN_PLAIN=1`, `TERM=dumb`, piped input, or less than 40 × 12), use
+`/show` to display the full artifact, then `/approve` and enter its pending hash prefix (12–64 hex digits).
+A read in the Dashboard belongs to that Dashboard session.
 
-    Approver           alice (via taskquoin console)
-Retype 964c04e09ebe to approve (Enter to cancel): 964c04e09ebe
-```
+The approver defaults to `git config user.name` and is editable with `/as <name>`. Taskquoin checks the pending binding
+again after your last keystroke. If the artifact changed, read the current version before approving.
 
-![A console session: /show diff-1, then /approve commit shows what is bound, what to read and what was read](../assets/screens/en/console-approve.svg)
-
-Because an approval must follow what is shown, lines you typed *before* a prompt appeared (type-ahead during a long
-`/run`) are discarded in a terminal, with a notice. Piped input, used by scripts and tests, is kept.
 
 ## Keys and completion
 
@@ -132,7 +114,7 @@ Because an approval must follow what is shown, lines you typed *before* a prompt
 |---|---|
 | `/` | Shows a menu of the commands under Run, Review, Diagnose and Console, each with its description, filtered as you type (never with `TERM=dumb`, in plain mode or in a pipe) |
 | `Tab` | Completes a command (`/ap` becomes `/approve `), then its argument: the run id after `/use`, the current run's artifact after `/show`, the gate the run really waits for after `/approve`, the command after `/help`; free text gets no completion |
-| `↑` `↓` | The commands typed before in this repository (in a terminal): only `/` lines, the last 500; a name or a retyped hash is never kept |
+| `↑` `↓` | The commands typed before in this repository (in a terminal): only `/` lines, the last 500; approver names and confirmation input are excluded |
 | `Ctrl-C` | Does not quit: it prints `Ctrl+C is ignored here: /quit to leave. A run in progress continues until its next approval.` |
 | `Ctrl-D` | End of input: leaves the console |
 

@@ -427,8 +427,9 @@ correspondrait plus et Taskquoin refuserait. C'est aussi ce que le commit enregi
 auditer plus tard ce qu'une personne a approuvé.
 
 > [!NOTE]
-> `--expect` n'est pas un mot de passe. C'est la preuve que vous avez regardé l'artefact sur lequel le système s'apprête
-> à agir : vous le copiez depuis `status` après lecture. Dans la [console](../getting-started/console.md), vous le retapez pour confirmer.
+> Dans un terminal, `taskquoin approve` ouvre la visionneuse pour l’approbation en attente. Lisez le plan en entier,
+> puis choisissez **Approuver le plan**. Pour le commit, lisez chaque fichier du diff et tapez le mot affiché.
+> Les commandes ci-dessous illustrent l’approbation par empreinte. `--expect` lie votre accord au plan ou à l’arbre examiné.
 
 Approuvez :
 
@@ -629,7 +630,7 @@ $ taskquoin dashboard
 
 Appuyez sur `d` pour lire le diff : `/` cherche, `n` et `N` passent d'une occurrence à l'autre, et un fichier compte comme lu quand vous êtes allé jusqu'à sa fin.
 
-Appuyez sur `p` pour ouvrir le centre d'approbation. Aucune touche n'approuve seule : vous tapez votre nom, puis vous retapez les 12 caractères du hash. Quittez avec `q` ; un run approuvé continue. [Guide du Dashboard (en anglais)](../guides/dashboard.md).
+Appuyez sur `p` pour ouvrir le centre d'approbation. Lisez d’abord le plan ou le diff dans la visionneuse du Dashboard, puis choisissez **Approuver le plan** ou tapez le mot affiché pour le commit. Quittez avec `q` ; un run approuvé continue. [Guide du Dashboard (en anglais)](../guides/dashboard.md).
 
 Appuyez sur `s` pour voir l'équipe au travail : Archi (le plan), Bino (le code, avec le fichier en cours et ses `+/−`) et Pipo (la critique), l'étape réelle du run et le journal. La console (`taskquoin`) affiche la même équipe sous un run pendant qu'il travaille.
 

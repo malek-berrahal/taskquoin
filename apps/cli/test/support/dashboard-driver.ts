@@ -47,7 +47,7 @@ const run = runDashboard({
   err: (s) => { process.stderr.write(s + '\n'); },
 });
 for (const k of keys) {
-  await new Promise<void>((r) => setImmediate(r));
+  await new Promise<void>((r) => { if (entry) setTimeout(r, 100); else setImmediate(r); });
   for (const f of [...handlers]) f(k);
 }
 const code = await run;

@@ -93,46 +93,15 @@ test('--json stays byte-identical', () => { /* run `taskquoin status --json` bef
 
 ## T4 — the approval contract (AC-5, AC-6)
 
-```ts
-function harness(binding = '9c1e04b7aa31d2f04c11aa0b3e2e5f9d8c7b6a51') {
-  const calls: unknown[] = []; let current = binding;
-  const form = approvalForm({ runId: 'ab12cd', gate: 'commit', approver: 'alice (via taskquoin dashboard)',
-    pending: () => ({ gate: 'commit', binding: current }),
-    approve: async (...a: unknown[]) => { calls.push(a); return 0; } });
-  return { form, calls, change: (b: string) => { current = b; } };
-}
-test('no single key approves', async () => {
-  const { form, calls } = harness();
-  for (const k of ['y', 'Y', '\r', ' ', 'a', '\u001b']) await form.key(k);
-  assert.equal(calls.length, 0);
-});
-test('an Enter inside a pasted chunk never submits', async () => {
-  const { form, calls } = harness(); form.open();
-  await form.key('9c1e04b7aa31\r');                          // one chunk = a paste
-  assert.equal(calls.length, 0);
-});
-test('keys typed before the form appeared are discarded', async () => {
-  const { form, calls } = harness();
-  form.typeAhead('9c1e04b7aa31\r');                               // buffered before open()
-  form.open(); await form.key('\r');
-  assert.equal(calls.length, 0);
-});
-test('the binding is re-read after the last keystroke', async () => {
-  const { form, calls, change } = harness(); form.open();
-  for (const k of '9c1e04b7aa3') await form.key(k);
-  change('77d0e2c41f95aa00000000000000000000000000'); await form.key('1'); await form.key('\r');
-  assert.equal(calls.length, 0); assert.match(form.render(caps()).join('\n'), /changed since it was shown/);
-});
-test('retyping the shown hash approves exactly once, through the existing function', async () => {
-  const { form, calls } = harness(); form.open();
-  for (const k of '9c1e04b7aa31\r') await form.key(k);
-  // what the human typed (the 12-character prefix) goes to approve, exactly as the console passes it
-  assert.deepEqual(calls, [['ab12cd', 'commit', '9c1e04b7aa31', 'alice (via taskquoin dashboard)']]);
-});
-```
-
-Console flows keep their Gherkin scenarios (`features/console.feature`): add one per new screen with piped input,
-including a wrong hash and an empty line.
+- Open a plan or diff and jump to the bottom. Assert the form still requires reading if any lines were skipped
+  or clipped. Cover every wrapped line, then verify the plan choice offers Later by default and selecting the
+  approval option with an isolated Enter submits once.
+- For a commit, check the shown word and hex-prefix flows after reading. Change the pending tree binding or the
+  current diff SHA during the prompt and assert refusal without an approval call. Successful submission passes
+  the full reviewed tree binding to the approval function.
+- Test bare keys, queued input and Enter in a pasted chunk from a fresh screen. Assert zero approval calls.
+- Exercise the piped console flow in `features/console.feature`. Cover full `/show`, a valid hash, a wrong hash
+  and an empty line.
 
 ## T5 — honest states (AC-7, AC-8)
 

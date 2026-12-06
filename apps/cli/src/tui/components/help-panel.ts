@@ -12,6 +12,8 @@ import { helpKeys, type Page } from '../keymap.ts';
 
 /** Every key the dashboard acts on; `label` is what help says it does (a view of the one table, keymap.ts). */
 export const KEY_TABLE: readonly { keys: string; label: () => string }[] = helpKeys('main');
+/** The reader's keys (`/plan`, `/diff`, `taskquoin view`); its loop acts on exactly these. */
+export const READER_KEY_TABLE: readonly { keys: string; label: () => string }[] = helpKeys('reader');
 /** The viewer's keys (the diff and artifact viewer); the loop and the viewer act on exactly these. */
 export const VIEWER_KEY_TABLE: readonly { keys: string; label: () => string }[] = helpKeys('viewer');
 
@@ -28,6 +30,7 @@ export function renderHelp(page: Page, width: number, caps: Caps, here = false):
   }
   flush();
   if (w >= 48) body.push('');
-  body.push(...wrap(t('dashboard.help.hash'), inner), ...wrap(t(here ? 'dashboard.help.center' : 'dashboard.help.route'), inner));
+  if (page === 'reader') body.push(...wrap(t('reading.help.note'), inner));
+  else body.push(...wrap(t('reading.help.noKey'), inner), ...wrap(t(here ? 'dashboard.help.readBeforeApprove' : 'dashboard.help.route'), inner));
   return panel({ title: t('dashboard.help.title'), body, width: w, height: body.length + 2, focused: true }, caps);
 }

@@ -6,6 +6,8 @@
  * terminal is short, lines go in a fixed order (blank lines, read / policy / reason, the artifact rows, the title,
  * the approver) and the hash, the field and the reminder stay. Texts from outside arrive neutral and are
  * neutralised again (idempotent); the 12-character hash is bold; state = glyph + word. Pure.
+ * Approve by reading (ADR-0020): `unread` says in one sentence what to read and offers `d` (read it) or Esc (later);
+ * `choice` is the plan's question, "Later" first; `hash` shows the code word to type with the short fingerprint.
  */
 import { t, tn } from '../../i18n/index.ts';
 import { displayWidth } from '../../i18n/width.ts';
@@ -16,6 +18,8 @@ import { n, type Neutral } from '../neutral.ts';
 import { bold, ellipsis, glyph, mark, paint, stateToken, type Token } from '../tokens.ts';
 import { clip, clock, cut, pad, wrap } from '../text.ts';
 import { renderApproval, type ApprovalSeg } from './approval.ts';
+import { renderChoice } from './choice.ts';
+import { codeWord } from '../../code-word.ts';
 import { panel, section } from './panel.ts';
 
 /** What the separate `taskquoin approve` process has done so far (Task 9); absent before anything was started. */
@@ -63,9 +67,9 @@ function bodyOf(f: FormStep, ctx: CenterRender, binding: string | undefined, wid
   const sep = ` ${mark('sep', caps)} `;
   const extra: { label: string; segs: ApprovalSeg[] }[] = [];
   if (ctx.view.reason) extra.push({ label: t('dashboard.center.reasonLabel'), segs: [[undefined, n(ctx.view.reason)]] });
-  if (f.step === 'name' || f.step === 'hash') {
+  if (f.step === 'name' || f.step === 'hash' || f.step === 'choice') {
     const segs: ApprovalSeg[] = [[stateToken('waiting'), `${glyph('waiting', caps)} `], [undefined, ascii(t('dashboard.center.waitingSince', { time: clock(waitingStart(ctx.view)) }), caps)]];
-    if (f.step === 'hash' && ctx.reReadAt) {
+    if ((f.step === 'hash' || f.step === 'choice') && ctx.reReadAt) {
       segs.push([undefined, sep + ascii(t('dashboard.center.reRead', { time: clock(ctx.reReadAt) }), caps) + ' ']);
       segs.push(f.changed ? [stateToken('failed'), `${glyph('failed', caps)} ${ascii(t('dashboard.center.changed'), caps)}`] : [stateToken('done'), `${glyph('done', caps)} ${ascii(t('dashboard.center.unchanged'), caps)}`]);
     }
@@ -122,15 +126,43 @@ export function renderApprovalCenter(f: FormStep, ctx: CenterRender, caps: Caps,
     case 'cancelled': body = [...para(t('dashboard.center.cancelled'), inner, 10, caps), { text: '', p: 0 }, ...back()]; break;
     case 'stale': body = [...staleLines(f, ctx, inner, caps), { text: '', p: 0 }, ...back()]; break;
     case 'sent': body = [...bodyOf(f, ctx, f.shown.binding, inner, caps), { text: '', p: 0 }, ...outcomeLines(f, ctx.outcome, inner, caps), { text: '', p: 0 }, ...back()]; break;
+    case 'unread': {
+      // one sentence: what to read before approving (or that it changed since it was read), then the two ways out
+      const pending = ctx.view.pending && ctx.view.pending.gate === ctx.gate ? ctx.view.pending.binding : undefined;
+      body = bodyOf(f, ctx, pending, inner, caps);
+      body.push({ text: '', p: 0 });
+      const plan = ctx.gate === 'plan';
+      const say = f.changed ? t(plan ? 'reading.changed.plan' : 'reading.changed.commit') : t(plan ? 'reading.unread.plan' : 'reading.unread.commit');
+      body.push(...para(say, inner, 10, caps, (s) => paint(f.changed ? 'red' : 'amber', s, caps)));
+      body.push({ text: '', p: 0 });
+      const offer = `${bold('d', caps)}  ${t(plan ? 'console.gate.readPlan' : 'console.gate.readDiff')}   ${bold('Esc', caps)}  ${t('console.gate.later')}`;
+      body.push({ text: clip('  ' + offer, inner), p: 10 });
+      break;
+    }
+    case 'choice': {
+      body = bodyOf(f, ctx, f.shown.binding, inner, caps);
+      body.push({ text: '', p: 0 });
+      const lines = renderChoice({ question: t('reading.confirm.plan'), options: [t('console.gate.later'), t('reading.confirm.approvePlan')], initial: 0, cancel: 0 }, { at: f.at }, { ...caps, columns: inner });
+      lines.forEach((text, i) => body.push({ text, p: i === lines.length - 1 ? 7 : 10 }));
+      break;
+    }
     case 'name': case 'hash': {
       const pending = ctx.view.pending && ctx.view.pending.gate === ctx.gate ? ctx.view.pending.binding : undefined;
       const binding = f.step === 'hash' ? f.shown.binding : pending;
       body = bodyOf(f, ctx, binding, inner, caps);
       body.push({ text: '', p: 0 });
-      body.push({ text: field(ascii(t(f.step === 'name' ? 'dashboard.center.name' : 'dashboard.center.retype'), caps), f.text, inner, caps), p: 10 });
-      if (f.error) body.push(...para(t(`dashboard.center.error.${f.error}`), inner, 8, caps, (s) => paint(f.error === 'mismatch' || f.error === 'controls' ? 'red' : 'amber', s, caps)));
+      if (f.step === 'hash') {
+        // the word to type, and the short fingerprint it comes from (the record of what is approved)
+        const word = ascii(t('reading.word.line', { hash: n(f.shown.binding).slice(0, 12), word: codeWord(f.shown.binding) }), caps);
+        body.push({ text: clip('  ' + bold(word, caps), inner), p: 10 });
+      }
+      body.push({ text: field(ascii(t(f.step === 'name' ? 'dashboard.center.name' : 'reading.center.word'), caps), f.text, inner, caps), p: 10 });
+      if (f.error) {
+        const key = f.error === 'mismatch' ? 'reading.center.error.mismatch' : f.error === 'enterAlone' ? 'reading.center.error.enterAlone' : `dashboard.center.error.${f.error}` as const;
+        body.push(...para(t(key), inner, 8, caps, (s) => paint(f.error === 'mismatch' || f.error === 'controls' ? 'red' : 'amber', s, caps)));
+      }
       body.push({ text: '', p: 0 });
-      body.push(...para(t('dashboard.center.keys'), inner, 7, caps, (s) => paint('muted', s, caps)));
+      body.push(...para(t('dashboard.center.inputKeys'), inner, 7, caps, (s) => paint('muted', s, caps)));
       break;
     }
   }

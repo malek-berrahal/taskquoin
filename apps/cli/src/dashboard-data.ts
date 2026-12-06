@@ -232,14 +232,15 @@ function readStateFile(store: RepoStore, id: string): RunState {
  * The gate a run waits for and its binding, read from state.json NOW (never the cached model); undefined when none or
  * unreadable. `at`: when it started waiting (the run's last history entry), for the stale screen's re-verify time.
  */
-export function freshPending(store: RepoStore, runId: string): { gate: 'plan' | 'commit'; binding: string; at?: string } | undefined {
+export function freshPending(store: RepoStore, runId: string): { gate: 'plan' | 'commit'; binding: string; artifact: string; at?: string } | undefined {
   try {
     if (!validId(runId)) return undefined;
     const state = readStateFile(store, runId);
     const p = pendingApproval(state);
     if (!p || !BINDING_RE.test(p.binding)) return undefined; // a binding is a hash, or there is none
     const at = Array.isArray(state.history) ? state.history.at(-1)?.at : undefined;
-    return { gate: p.node === 'approve-plan' ? 'plan' : 'commit', binding: p.binding, ...(typeof at === 'string' ? { at } : {}) };
+    const artifact = p.node === 'approve-plan' ? 'plan' : `diff-${state.attempts}`;
+    return { gate: p.node === 'approve-plan' ? 'plan' : 'commit', binding: p.binding, artifact, ...(typeof at === 'string' ? { at } : {}) };
   } catch { return undefined; }
 }
 
@@ -280,10 +281,32 @@ const highest = (names: string[], prefix: string): number | undefined => {
  * `taskquoin show` route) and re-hashed. `binding` is
  * the commit gate's tree hash when the run waits at commit and the artifact is its `diff-<attempts>`.
  */
-export function loadDocs(store: RepoStore, runId: string, which: 'review' | 'verify'): { title: string; artifact: string; sha: string; docs: Doc[]; binding?: string } | { error: string } {
+export interface LoadedDocs { title: string; artifact: string; sha: string; docs: Doc[]; binding?: string; /** The first documents that ARE the artifact (its files); the ones after are there to read, and never count for "read to the end". */ required?: number }
+
+/** One artifact per name, opened once and re-hashed; an error string when one cannot be shown. */
+function readArtifacts(store: RepoStore, runId: string, arts: Record<string, string>, picked: string[]): { name: string; text: string }[] | { error: string } {
+  const shaOf = (name: string): string | undefined => (typeof arts[name] === 'string' && SHA_RE.test(arts[name]!) ? arts[name] : undefined);
+  for (const name of picked) if (shaOf(name) === undefined) return { error: t('dashboard.viewer.unreadable', { artifact: n(name), run: n(runId) }) };
+  const texts: { name: string; text: string }[] = [];
+  for (const name of picked) {
+    try { texts.push({ name, text: getArtifact(store, shaOf(name)!, { maxBytes: MAX_ARTIFACT_BYTES }).toString('utf8') }); }
+    catch (e) {
+      const { code, size, message } = (e ?? {}) as { code?: unknown; size?: unknown; message?: unknown };
+      if (code === 'EFBIG' && typeof size === 'number') return { error: t('dashboard.viewer.tooBig', { artifact: n(name), size: (size / 1048576).toFixed(1), run: n(runId) }) };
+      const mismatch = /hash mismatch/.test(String(message));
+      return { error: t(mismatch ? 'dashboard.viewer.mismatch' : 'dashboard.viewer.unreadable', { artifact: n(name), run: n(runId) }) };
+    }
+  }
+  return texts;
+}
+
+export function loadDocs(store: RepoStore, runId: string, which: 'review' | 'verify'): LoadedDocs | { error: string } {
   if (!validId(runId)) return { error: t('dashboard.viewer.noRun') };
   let state: RunState;
   try { state = readStateFile(store, runId); } catch { return { error: t('dashboard.data.stateInvalid') }; }
+  if (which === 'review' && state.status === 'waiting-approval' && (state.current === 'approve-plan' || state.current === 'approve-commit')) {
+    return loadReading(store, runId, state.current === 'approve-plan' ? 'plan' : 'diff');
+  }
   const arts = state.artifacts ?? {};
   const names = Object.keys(arts);
   const short = n(runId.split('-').at(-1) ?? runId);
@@ -298,23 +321,50 @@ export function loadDocs(store: RepoStore, runId: string, which: 'review' | 'ver
     else { picked = ['plan', 'challenge'].filter((k) => k in arts); titleKey = 'dashboard.viewer.titlePlan'; }
   }
   if (picked.length === 0) return { error: t('dashboard.viewer.none') };
-  const shaOf = (name: string): string | undefined => (typeof arts[name] === 'string' && SHA_RE.test(arts[name]!) ? arts[name] : undefined);
-  for (const name of picked) if (shaOf(name) === undefined) return { error: t('dashboard.viewer.unreadable', { artifact: n(name), run: n(runId) }) };
-  const texts: { name: string; text: string }[] = [];
-  for (const name of picked) {
-    try { texts.push({ name, text: getArtifact(store, shaOf(name)!, { maxBytes: MAX_ARTIFACT_BYTES }).toString('utf8') }); }
-    catch (e) {
-      const { code, size, message } = (e ?? {}) as { code?: unknown; size?: unknown; message?: unknown };
-      if (code === 'EFBIG' && typeof size === 'number') return { error: t('dashboard.viewer.tooBig', { artifact: n(name), size: (size / 1048576).toFixed(1), run: n(runId) }) };
-      const mismatch = /hash mismatch/.test(String(message));
-      return { error: t(mismatch ? 'dashboard.viewer.mismatch' : 'dashboard.viewer.unreadable', { artifact: n(name), run: n(runId) }) };
-    }
-  }
+  const texts = readArtifacts(store, runId, arts, picked);
+  if ('error' in texts) return texts;
   let docs = asDiff ? parseDiff(texts[0]!.text) : textDocs(texts);
   if (docs.length === 0) docs = textDocs(texts);
   const pending = pendingApproval(state);
-  const binding = asDiff && pending?.node === 'approve-commit' && picked[0] === `diff-${state.attempts}` && BINDING_RE.test(pending.binding) ? pending.binding : undefined;
-  return { title: t(titleKey, { run: short }), artifact: picked[0]!, sha: shaOf(picked[0]!)!, docs, ...(binding !== undefined ? { binding } : {}) };
+  const isPlan = !asDiff && which === 'review' && picked[0] === 'plan';
+  const binding = asDiff && pending?.node === 'approve-commit' && picked[0] === `diff-${state.attempts}` && BINDING_RE.test(pending.binding) ? pending.binding
+    : isPlan && pending?.node === 'approve-plan' && pending.binding === arts.plan && BINDING_RE.test(pending.binding) ? pending.binding : undefined;
+  // the plan alone is what the plan approval binds: the challenge after it is there to read
+  return { title: t(titleKey, { run: short }), artifact: picked[0]!, sha: arts[picked[0]!]!, docs, ...(binding !== undefined ? { binding } : {}), ...(isPlan ? { required: 1 } : {}) };
+}
+
+/**
+ * What `/plan`, `/diff` and `taskquoin view` show (ADR-0020), always the latest attempt: `plan` is the plan, then the
+ * reviewer's challenge as the next document; `diff` is the code changed (one document per file), then the verify log,
+ * the RED proof and the reviews of the same attempt as the next documents. `required` counts the documents that are
+ * the artifact itself — the ones "read to the end" is about. `binding` is the pending approval's hash when what is
+ * shown is exactly what waits: the plan at the plan gate, the diff of the current attempt at the commit gate.
+ */
+export function loadReading(store: RepoStore, runId: string, what: 'plan' | 'diff'): LoadedDocs | { error: string } {
+  if (!validId(runId)) return { error: t('dashboard.viewer.noRun') };
+  let state: RunState;
+  try { state = readStateFile(store, runId); } catch { return { error: t('dashboard.data.stateInvalid') }; }
+  const arts = state.artifacts ?? {};
+  const names = Object.keys(arts);
+  const short = n(runId.split('-').at(-1) ?? runId);
+  const pending = pendingApproval(state);
+  if (what === 'plan') {
+    const picked = ['plan', 'challenge'].filter((k) => k in arts);
+    if (picked[0] !== 'plan') return { error: t('dashboard.viewer.none') };
+    const texts = readArtifacts(store, runId, arts, picked);
+    if ('error' in texts) return texts;
+    const binding = pending?.node === 'approve-plan' && pending.binding === arts.plan && BINDING_RE.test(pending.binding) ? pending.binding : undefined;
+    return { title: t('dashboard.viewer.titlePlan', { run: short }), artifact: 'plan', sha: arts.plan!, docs: textDocs(texts), required: 1, ...(binding !== undefined ? { binding } : {}) };
+  }
+  const d = pending?.node === 'approve-commit' ? state.attempts : highest(names, 'diff');
+  if (d === undefined || !(`diff-${d}` in arts)) return { error: t('reading.noDiff') };
+  const after = [`verify-${d}`, `red-${d}`, `ignored-${d}`, ...names.filter((k) => k === `review-${d}` || k.startsWith(`review-${d}-`)).sort(), `signals-${d}`, 'signals'].filter((k) => k in arts);
+  const texts = readArtifacts(store, runId, arts, [`diff-${d}`, ...after]);
+  if ('error' in texts) return texts;
+  let files = parseDiff(texts[0]!.text);
+  if (files.length === 0) files = textDocs([texts[0]!]);
+  const binding = pending?.node === 'approve-commit' && d === state.attempts && BINDING_RE.test(pending.binding) ? pending.binding : undefined;
+  return { title: t('dashboard.viewer.titleDiff', { run: short }), artifact: `diff-${d}`, sha: arts[`diff-${d}`]!, docs: [...files, ...textDocs(texts.slice(1))], required: files.length, ...(binding !== undefined ? { binding } : {}) };
 }
 
 const stampOf = (path: string, link = false): string => {
