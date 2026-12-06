@@ -1,6 +1,7 @@
 /** ExecutionContract v1.1 (architecture.md §6). Owned by the application layer. */
 import type { CapabilityGrants, RuntimeId } from '@taskquoin/domain';
 import type { GateTicket } from '../use-cases/prepare-run.ts';
+import type { AgentProgress } from '../lib/agent-progress.ts';
 
 export interface AgentSpec {
   id: string; description: string;
@@ -28,6 +29,12 @@ export interface RunRequest {
    * Executors that cannot enforce them refuse the run; read-only runtimes satisfy them by construction.
    */
   frozenPaths?: string[];
+  /**
+   * Told, while the turn runs, of each gesture (tool + target) and each whole message of the agent — already
+   * neutralised by the adapter, never a tool result. Best effort: an executor that cannot stream calls it never, and
+   * what it throws is dropped. The turn's result and evidence do not depend on it.
+   */
+  onProgress?: (p: AgentProgress) => void;
   // No connector/MCP configuration before R6 (Codex R1.1 P1: "read-scoped MCP" was only a comment).
 }
 

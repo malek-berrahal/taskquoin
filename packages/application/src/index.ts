@@ -1,5 +1,7 @@
 export * from './ports/runtime-executor.ts';
 export * from './lib/digest.ts';
+export * from './lib/neutral.ts';
+export * from './lib/agent-progress.ts';
 export * from './ports/memory.ts';
 export * from './use-cases/prepare-run.ts';
 export * from './workflow/feature-governed.ts';

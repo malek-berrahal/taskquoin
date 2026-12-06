@@ -5,12 +5,12 @@ import { join } from 'node:path';
 import { normalizeGrants } from '@taskquoin/domain';
 import { HOME_SECRET_GLOBS, PROTECTED_WRITE_GLOBS, SECRET_READ_GLOBS } from '@taskquoin/rules';
 import { scanWorkspace, type WorkspaceScan } from '@taskquoin/local-tool';
-import { assertTicket, invocationDigest, type BinarySpec, type RunRequest, type RunResult, type RuntimeExecutor } from '@taskquoin/application';
+import { assertTicket, invocationDigest, safeProgress, type BinarySpec, type RunRequest, type RunResult, type RuntimeExecutor } from '@taskquoin/application';
 import { runProcess, verifyBinaryVersion } from '@taskquoin/process-runner';
 import { ensureTrustedDir } from '@taskquoin/store-fs';
 import { buildClaudeCommand } from './command.ts';
 import { claudePermissionsFor } from './permissions.ts';
-import { parseClaudeStream } from './stream.ts';
+import { claudeLive, parseClaudeStream } from './stream.ts';
 
 export interface ClaudeHookOptions {
   /** Absolute node binary and hook entry (adapters/hooks-claude/src/main.ts). */
@@ -131,7 +131,8 @@ export class ClaudeExecutor implements RuntimeExecutor {
       });
       const env = { ...req.env, ...CLAUDE_NO_LEAK_ENV };
       const args = [...(this.binary.prefixArgs ?? []), ...cmd.args];
-      const p = await runProcess({ bin: this.binary.bin, args, cwd: req.cwd, env, timeoutMs: req.timeoutMs, maxOutputBytes: req.maxOutputBytes, stdin: cmd.stdin }, signal);
+      const p = await runProcess({ bin: this.binary.bin, args, cwd: req.cwd, env, timeoutMs: req.timeoutMs, maxOutputBytes: req.maxOutputBytes, stdin: cmd.stdin,
+        ...(req.onProgress ? { onStdoutLine: claudeLive(safeProgress(req.onProgress), { cwd: ws }) } : {}) }, signal);
       const s = parseClaudeStream(p.stdout.split('\n'));
       const status: RunResult['status'] = p.status === 'timeout' || p.status === 'cancelled' ? p.status
         : p.status === 'failed' ? 'failed' : s.terminal.status;

@@ -1,10 +1,10 @@
 import { closeSync, mkdtempSync, openSync, readSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { normalizeGrants, type CapabilityGrants } from '@taskquoin/domain';
-import { assertTicket, invocationDigest, type BinarySpec, type RunRequest, type RunResult, type RuntimeExecutor } from '@taskquoin/application';
+import { assertTicket, invocationDigest, safeProgress, type BinarySpec, type RunRequest, type RunResult, type RuntimeExecutor } from '@taskquoin/application';
 import { runProcess, verifyBinaryVersion } from '@taskquoin/process-runner';
 import { buildCodexCommand } from './command.ts';
-import { parseCodexStream } from './stream.ts';
+import { codexLive, parseCodexStream } from './stream.ts';
 import { createScratch, defaultScratchBase } from './scratch.ts';
 
 const MAX_LAST_MESSAGE = 1024 * 1024;
@@ -50,7 +50,8 @@ export class CodexExecutor implements RuntimeExecutor {
         ...(sandbox === 'workspace-write' ? { scratchDir: scratch.dir } : {}) });
       const env = sandbox === 'workspace-write' ? { ...req.env, TMPDIR: scratch.dir } : req.env;
       const args = [...(this.binary.prefixArgs ?? []), ...cmd.args];
-      const p = await runProcess({ bin: this.binary.bin, args, cwd: req.cwd, env, timeoutMs: req.timeoutMs, maxOutputBytes: req.maxOutputBytes, stdin: cmd.stdin }, signal);
+      const p = await runProcess({ bin: this.binary.bin, args, cwd: req.cwd, env, timeoutMs: req.timeoutMs, maxOutputBytes: req.maxOutputBytes, stdin: cmd.stdin,
+        ...(req.onProgress ? { onStdoutLine: codexLive(safeProgress(req.onProgress), { cwd: req.cwd }) } : {}) }, signal);
       const s = parseCodexStream(p.stdout.split('\n'));
       const message = readBounded(lastMessageFile);
       const status: RunResult['status'] = p.status === 'timeout' || p.status === 'cancelled' ? p.status

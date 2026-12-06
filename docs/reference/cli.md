@@ -31,6 +31,9 @@ Every `taskquoin` command with its synopsis, options, what it prints and its exi
 - **Names and hashes**: `--as` takes your name (it is recorded as the approver); a hash is given by its first 12 or more
   hexadecimal characters.
 
+Use `taskquoin view [<run>] --agent <n|name>` in a separate terminal to follow an agent's activity. The view is
+read-only and `q` returns to your terminal. See [the agent view](../guides/dashboard.md#the-view-of-one-agent).
+
 ## Setup commands
 
 ### `init`

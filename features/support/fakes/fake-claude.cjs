@@ -38,5 +38,16 @@ let stdin = ''; process.stdin.on('data', d => (stdin += d)); process.stdin.on('e
     result = 'Implemented sum.js; ran npm test.';
   } else result = 'unknown agent';
   result += `\nSKILLS-RECEIVED: ${skills.join(',') || 'none'}`;
+  // EN-DIRECT (wave 3a): the planner's turn as stream-json shows it live — a message, tool calls and their results
+  // (shapes of adapters/runtime-claude/test/stream.test.ts); the results and the escape must never reach a screen raw.
+  if (agent === 'af-planner' && /EN-DIRECT/.test(req)) {
+    const use = (id, name, input) => ({ type: 'tool_use', id, name, input });
+    const res = (id, is_error, text) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error, content: [{ type: 'text', text }] }] } });
+    emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'I read the repository first.' }, use('t1', 'Read', { file_path: `${process.cwd()}/package.json` })] } });
+    emit(res('t1', false, 'FILE-CONTENT-NEVER-SHOWN'));
+    emit({ type: 'assistant', message: { content: [use('t2', 'Grep', { pattern: 'Docker\u001b[2Jfile' }), use('t3', 'Bash', { command: 'npm test' })] } });
+    emit(res('t2', false, 'no match')); emit(res('t3', true, 'COMMAND-OUTPUT-NEVER-SHOWN'));
+    emit({ type: 'assistant', message: { content: [{ type: 'text', text: result }] } });
+  }
   emit({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, total_cost_usd: 0, result, permission_denials: [] });
 });

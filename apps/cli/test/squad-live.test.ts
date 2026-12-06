@@ -38,6 +38,19 @@ test('moods follow the events: started, finished, failed, clean room', () => {
   assert.equal(onSquadEvent(s, { type: 'agent.started', agent: 'ghost' }, 1), s, 'an unknown agent changes nothing');
 });
 
+test('live (wave 3a): a gesture is the working desk\'s note, in the run lines\' words; gestures and messages never fill the office log', () => {
+  let s = onSquadEvent(initialSquad(IDS, 0), { type: 'agent.started', runId: 'r', agent: 'planner' }, 1000);
+  const logged = s.log?.length ?? 0;
+  s = onSquadEvent(s, { type: 'agent.gesture', runId: 'r', agent: 'planner', tool: 'read', name: 'Read', target: 'composer\u001b[2J.json', marked: 1 }, 1100);
+  assert.equal(s.members[0]!.note, 'reads composer‹ESC›[2J.json');
+  s = onSquadEvent(s, { type: 'agent.gesture', runId: 'r', agent: 'planner', tool: 'run', name: 'Bash', target: 'npm test', ok: false, followUp: true, marked: 0 }, 1200);
+  assert.equal(s.members[0]!.note, 'reads composer‹ESC›[2J.json', 'a follow-up is not a new gesture');
+  s = onSquadEvent(s, { type: 'agent.message', runId: 'r', agent: 'planner', text: 'PLAN', marked: 0 }, 1300);
+  assert.equal(s.log?.length ?? 0, logged, 'the office log keeps the run\'s own events');
+  const idle = onSquadEvent(s, { type: 'agent.gesture', runId: 'r', agent: 'implementer', tool: 'read', name: 'Read', target: 'x', marked: 0 }, 1400);
+  assert.equal(idle.members[1]!.note, s.members[1]!.note, 'a desk that is not working keeps its note');
+});
+
 test('the block fits every width, pixel art or text faces, no escape without colour, hostile file names marked', () => {
   let s = onSquadEvent(initialSquad(IDS, 0), { type: 'agent.started', agent: 'implementer' }, 0);
   s = { ...s, edit: { file: 'src/\x1b[31mevil\u202e.php', add: 12, del: 3, files: 2 } };

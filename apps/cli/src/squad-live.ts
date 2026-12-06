@@ -18,6 +18,7 @@ import { OFFICE_ROWS, renderOffice, type DeskCard, type OfficeLog, type OfficeMo
 import { runState, statusWord, type RunStatusView } from './tui/components/status-bar.ts';
 import { stepLabel } from './tui/components/timeline.ts';
 import { doingOf, officeLog } from './dashboard-data.ts';
+import { gesturePhrase } from './tui/components/agent-activity.ts';
 import type { StateName } from './tui/tokens.ts';
 import { paint } from './tui/tokens.ts';
 import { clip, duration, fit } from './tui/text.ts';
@@ -66,6 +67,8 @@ export function onSquadEvent(s0: SquadState, e: Record<string, unknown>, now: nu
       const next = set({ mood: ok ? 'done' : 'failed', note: ok ? t('squad.done') : t('squad.failed'), ...(took !== undefined ? { durationMs: took } : {}), ...(str(e.model) ? { model: str(e.model) } : {}) });
       return id === 'implementer' && ok ? { ...next, clean: 'running' } : next;
     }
+    // live (wave 3a): the desk says what its agent is doing right now, in the same words as the run's lines
+    case 'agent.gesture': return e.followUp !== true && s.members.some(x => x.id === id && x.mood === 'working') ? set({ note: gesturePhrase(e) }) : s;
     case 'verify.result': return { ...s, clean: e.passed === true ? 'green' : 'red' };
     default:
       if (type.startsWith('run.')) return { ...s, status: type.slice(4), ...(str(e.node) ? { node: str(e.node) } : {}) };
