@@ -11,6 +11,7 @@
  */
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,9 +22,12 @@ import { createDemo } from '../../../scripts/docs-screens/demo.mjs';
 const base = mkdtempSync(join(tmpdir(), 'tq-novice-'));
 after(() => rmSync(base, { recursive: true, force: true }));
 const demo = () => createDemo(mkdtempSync(join(base, 'd-')));
+const sandbox = spawnSync('bwrap', ['--ro-bind', '/', '/', '--unshare-net', '--dev', '/dev', 'true'], { stdio: 'ignore' }).status === 0
+  && spawnSync('sh', ['-c', 'command -v socat'], { stdio: 'ignore' }).status === 0;
+const needsSandbox = { skip: sandbox ? false : 'bubblewrap + socat required' };
 const ENGINE = /ENFORCED|ADR-\d|deny-all|mandatory restriction|\(inferred\)/;
 
-test('doctor: the verdict first; blocked says who, why in plain words and the one command; --details keeps everything', () => {
+test('doctor: the verdict first; blocked says who, why in plain words and the one command; --details keeps everything', needsSandbox, () => {
   const d = demo(); d.init('en');
   const short = d.tq(['doctor']);
   assert.equal(short.code, 1);
@@ -57,7 +61,7 @@ test('doctor: the verdict first; blocked says who, why in plain words and the on
   assert.match(d.tq(['doctor', '--details']).stdout, /Verdict: all 3 agents can run\./);
 });
 
-test('run refused for an unmeasured rule of the reviewer: plain words, one command, no engine vocabulary; nothing started', () => {
+test('run refused for an unmeasured rule of the reviewer: plain words, one command, no engine vocabulary; nothing started', needsSandbox, () => {
   const d = demo(); d.init('en');
   const r = d.tq(['run', 'Add a sum function']);
   assert.equal(r.code, 1);
