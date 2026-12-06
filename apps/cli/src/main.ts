@@ -141,6 +141,14 @@ function gate(cfg: TaskquoinConfig, h: HostReport, agentId: string, store: RepoS
 /** A terminal where the first-run flow may ask (never with --yes, in a pipe or in CI: they get the exact commands). */
 const askingTerminal = (yes = false): boolean => !!process.stdin.isTTY && !!process.stdout.isTTY && !yes && !process.env.CI;
 
+// The foreground process group receives Ctrl+C. Keep Taskquoin alive while the child owns the terminal.
+async function withChildSigint<T>(run: () => Promise<T>): Promise<T> {
+  const ignore = () => {};
+  process.on('SIGINT', ignore);
+  try { return await run(); }
+  finally { process.off('SIGINT', ignore); }
+}
+
 async function cmdInit(yes = false, o: { next?: boolean; surface?: 'console' | 'cli' } = {}): Promise<number> {
   const h = await host(); const root = requireRepo(h);
   const p = join(root, CONFIG);
@@ -151,7 +159,7 @@ async function cmdInit(yes = false, o: { next?: boolean; surface?: 'console' | '
   if (askingTerminal(yes) && needsSetup(await aiFacts(h))) {
     const caps = detectCaps({ stdinTTY: true, stdout: process.stdout, env: process.env });
     const r = await firstRun({ h, root, surface: o.surface ?? 'cli', header: true, choose: (m) => askChoice(m, caps, nodeChoiceIO(process.stdin, process.stdout, askStdin)),
-      release: (f) => f(), configure: (ai, h2) => writeInit(h2, root, false, { claude: ai === 'claude', codex: ai === 'chatgpt', opencode: ai === 'chatgpt' }) });
+      release: withChildSigint, configure: (ai, h2) => writeInit(h2, root, false, { claude: ai === 'claude', codex: ai === 'chatgpt', opencode: ai === 'chatgpt' }) });
     return r.outcome === 'failed' ? 1 : 0;
   }
   await writeInit(h, root, yes);

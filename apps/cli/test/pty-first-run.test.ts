@@ -158,3 +158,31 @@ test('ChatGPT on an unknown stack reaches the check and opens the console with t
   await key(p, '/quit\r');
   assert.equal((await p.finish(15_000)).code, 0);
 });
+
+test('Ctrl+C interrupts the sign-in child and leaves init running', { skip, timeout: 45_000 }, async () => {
+  for (const args of ['init', '']) {
+    const m = machine({ config: false });
+    const p = await open(m, args);
+    await see(p, /Which AI assistant do you want to use\?/);
+    await key(p, '\r');
+    await see(p, /Install Claude Code\?/);
+    await key(p, DOWN);
+    await key(p, '\r');
+    await see(p, /Sign in now\?/);
+    await key(p, '\r');
+    await see(p, /Stand-in sign-in: press Enter/);
+    await key(p, '\x03');
+    await see(p, /Project setup/, 5000);
+    await see(p, /Try your tests now in the isolated copy\?/);
+    await key(p, ESC);
+    await see(p, /Save taskquoin\.yaml in git now\?/);
+    await key(p, ESC);
+    await see(p, /^Check$/m);
+    if (!sandbox) { await see(p, /Is it done\?/); await key(p, ESC); }
+    await see(p, /Claude Code is not signed in.*claude auth login/);
+    assert.ok(existsSync(join(m.demo.repo, 'taskquoin.yaml')));
+    assert.ok(!existsSync(join(m.env.HOME, '.signed-in')));
+    if (!args) { await see(p, /Taskquoin console/); await key(p, '/quit\r'); }
+    assert.equal((await p.finish(10_000)).code, 0);
+  }
+});
