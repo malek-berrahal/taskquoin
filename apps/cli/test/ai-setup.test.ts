@@ -131,13 +131,17 @@ test('an npm failure: its last 5 lines, neutralised, one plain sentence with the
 
 test('installed but signed out: no install, the sign-in; still signed out afterwards, the command for later, and the flow goes on', async () => {
   const f = fake({ facts: [CLAUDE_OUT], picks: [0, 0] });
-  assert.equal(await aiSetup(f.io), 'ready');
+  assert.equal(await aiSetup(f.io), 'later');
   assert.ok(!f.calls.some((c) => c.startsWith('install')));
-  assert.match(f.text(), /⚠ Claude Code is not signed in\. To do it later: claude auth login/);
+  assert.match(f.written.join(""), /not signed in/);
+  assert.match(f.out.at(-1)!, /Claude Code is not signed in\. To do it later: claude auth login/);
+  assert.doesNotMatch(f.text(), /All set/);
   assert.ok(f.calls.includes('configure claude'));
+  assert.ok(f.calls.includes('check'));
   const later = fake({ facts: [CLAUDE_OUT], picks: [0, undefined] });
-  await aiSetup(later.io);
+  assert.equal(await aiSetup(later.io), 'later');
   assert.ok(!later.calls.some((c) => c.startsWith('sign-in')), 'Esc: no sign-in opened');
+  assert.match(later.out.at(-1)!, /claude auth login/);
 });
 
 test('a missing sandbox: the exact command (never run), checked again on Enter; Esc is later; a blocked agent has its fix', async () => {

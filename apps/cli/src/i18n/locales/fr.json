@@ -835,6 +835,7 @@
   "setup.check.command": "  Lance cette commande dans un autre terminal (Taskquoin n'utilise jamais sudo) :",
   "setup.check.question": "C'est fait ?",
   "setup.check.again": "Vérifier à nouveau",
+  "setup.word.signin": "non connecté",
   "setup.word.missing": "absent",
   "setup.word.sandbox": "bac à sable",
   "setup.word.version": "version",

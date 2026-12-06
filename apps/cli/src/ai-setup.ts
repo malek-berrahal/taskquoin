@@ -233,9 +233,8 @@ export async function aiSetup(io: SetupIO): Promise<SetupOutcome> {
       above: (_at, frame) => renderStep(asking, caps, frame) });
     if (go === 0) for (const x of unsigned) await io.signIn(x);
     f = await io.probe();
-    for (const x of unsigned) {
-      if (f.signedIn[x] === false) io.out(`${paint('amber', mark('warn', caps), caps)} ${t('setup.signin.later', { tool: TOOL_NAME[x], command: SIGN_IN[x] })}`);
-      else io.out(`${paint('green', glyph('done', caps), caps)} ${t('setup.signin.done', { tool: TOOL_NAME[x] })}`);
+    for (const x of unsigned.filter(x => f.signedIn[x] === true)) {
+      io.out(`${paint('green', glyph('done', caps), caps)} ${t('setup.signin.done', { tool: TOOL_NAME[x] })}`);
     }
   }
 
@@ -245,8 +244,17 @@ export async function aiSetup(io: SetupIO): Promise<SetupOutcome> {
 
   // 5. The check: the gates now; the sandbox's command when it is missing (Taskquoin never runs sudo), then again.
   io.out(bold(t('setup.check.title'), caps));
-  let c = await io.check();
-  io.out(c.verdict);
+  const signedOut = tools.filter(tool => f.signedIn[tool] === false);
+  const showSignIn = () => {
+    for (const tool of signedOut) io.out(`${paint('amber', mark('warn', caps), caps)} ${t('setup.signin.later', { tool: TOOL_NAME[tool], command: SIGN_IN[tool] })}`);
+  };
+  const check = async () => {
+    const result = await io.check();
+    if (!signedOut.length) io.out(result.verdict);
+    return { ...result, squad: result.squad.map((agent, index) =>
+      signedOut.some(tool => usesTool(ai, tool)[index]) ? { ok: false, word: t('setup.word.signin') } : agent) };
+  };
+  let c = await check();
   const final = (bob: number): StepView => ({ squad: c.squad.map((s) => (s.ok ? line('done', t('setup.state.ready'), 'ok') : line('failed', s.word, 'err'))), lift: bob });
   while (!c.sandbox) {
     io.out(t('setup.check.sandbox'));
@@ -255,15 +263,14 @@ export async function aiSetup(io: SetupIO): Promise<SetupOutcome> {
     say(final(0));
     const again = await io.choose({ question: t('setup.check.question'), options: [t('setup.check.again'), t('setup.later.option')], initial: 0, cancel: 1,
       above: (_at, frame) => renderStep(final(0), caps, frame) });
-    if (again !== 0) { io.out(t('setup.later')); return 'later'; }
-    c = await io.check();
-    io.out(c.verdict);
+    if (again !== 0) { io.out(t('setup.later')); showSignIn(); return 'later'; }
+    c = await check();
   }
   // Ready: every agent's verdict under its figurine; when all are ready a short bob (one pixel up and down, twice), then still.
   const ok = c.squad.every((s) => s.ok);
   say(final(0));
   if (!still(caps)) await play(io, (frame) => renderStep(final(ok && frame < BOB_FRAMES ? (frame + 1) % 2 : 0), caps, frame), ok ? BOB_FRAMES : 0);
-  if (!ok) { if (c.fix) io.out(c.fix); io.out(t('setup.later')); return 'later'; }
+  if (!ok) { if (c.fix) io.out(c.fix); io.out(t('setup.later')); showSignIn(); return 'later'; }
   io.out(`${paint('green', bold(glyph('done', caps), caps), caps)} ${t(io.surface === 'console' ? 'setup.ready.console' : 'setup.ready.cli')}`);
   return 'ready';
 }

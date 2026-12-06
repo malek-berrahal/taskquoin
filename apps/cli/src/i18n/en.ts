@@ -851,6 +851,7 @@ export const en = {
   'setup.check.command': '  Run this command in another terminal (Taskquoin never uses sudo):',
   'setup.check.question': 'Is it done?',
   'setup.check.again': 'Check again',
+  'setup.word.signin': 'not signed in',
   'setup.word.missing': 'missing',
   'setup.word.sandbox': 'sandbox',
   'setup.word.version': 'version',
