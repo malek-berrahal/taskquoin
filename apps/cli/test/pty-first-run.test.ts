@@ -12,7 +12,7 @@
  */
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -132,4 +132,140 @@ test('a configured repository whose Claude Code is gone: « Set one up now? » a
   assert.doesNotMatch(text(p), /Start this run\?/);
   assert.ok(!existsSync(m.npmLog), 'nothing installed');
   assert.deepEqual(liveBytes(p.out), []);
+});
+
+test('ChatGPT on an unknown stack reaches the check and opens the console with the config fix', { skip, timeout: 60_000 }, async () => {
+  const m = machine({ config: false });
+  for (const file of ['package.json', 'package-lock.json']) rmSync(join(m.demo.repo, file), { force: true });
+  assert.equal(existsSync(join(m.demo.repo, 'package.json')), false);
+  for (const [tool, version] of [['opencode', '1.19.5'], ['codex', '0.157.1']]) {
+    writeFileSync(join(m.demo.root, 'bin', tool!), `#!/bin/sh\n[ "$1" = --version ] && { echo "${tool} ${version}"; exit 0; }\nexit 1\n`, { mode: 0o755 });
+  }
+  const p = await open(m);
+  await see(p, /Which AI assistant do you want to use\?/);
+  await key(p, '\r');
+  await see(p, /Sign in now\?/);
+  await key(p, ESC);
+  await see(p, /Save taskquoin\.yaml in git now\?/);
+  await key(p, ESC);
+  await see(p, /^Check$|Accept this risk for 90 days/m);
+  if (!/^Check$/m.test(text(p))) await key(p, ESC);
+  await see(p, /^Check$/m);
+  await see(p, /Taskquoin console|\.verify\.command: required/);
+  assert.match(text(p), /Check\n[^\n]*verify\.command[^\n]*taskquoin\.yaml/);
+  await see(p, /Taskquoin console/);
+  assert.doesNotMatch(text(p), /All set/);
+  await key(p, '/quit\r');
+  assert.equal((await p.finish(15_000)).code, 0);
+});
+
+test('Ctrl+C interrupts the sign-in child and leaves init running', { skip, timeout: 45_000 }, async () => {
+  for (const args of ['init', '']) {
+    const m = machine({ config: false });
+    const p = await open(m, args);
+    await see(p, /Which AI assistant do you want to use\?/);
+    await key(p, '\r');
+    await see(p, /Install Claude Code\?/);
+    await key(p, DOWN);
+    await key(p, '\r');
+    await see(p, /Sign in now\?/);
+    await key(p, '\r');
+    await see(p, /Stand-in sign-in: press Enter/);
+    await key(p, '\x03');
+    await see(p, /Project setup/, 5000);
+    await see(p, /Try your tests now in the isolated copy\?/);
+    await key(p, ESC);
+    await see(p, /Save taskquoin\.yaml in git now\?/);
+    await key(p, ESC);
+    await see(p, /^Check$/m);
+    if (!sandbox) { await see(p, /Is it done\?/); await key(p, ESC); }
+    await see(p, /Claude Code is not signed in.*claude auth login/);
+    assert.ok(existsSync(join(m.demo.repo, 'taskquoin.yaml')));
+    assert.ok(!existsSync(join(m.demo.root, 'home', '.signed-in')));
+    if (!args) { await see(p, /Taskquoin console/); await key(p, '/quit\r'); }
+    assert.equal((await p.finish(10_000)).code, 0);
+  }
+});
+
+test('doctor and console agree on setup for a missing configured Codex challenger', { skip, timeout: 30_000 }, async () => {
+  const m = machine({ config: true });
+  const bin = join(m.demo.root, 'bin', 'claude');
+  writeFileSync(bin, readFileSync(join(m.demo.root, 'claude.sh')), { mode: 0o755 });
+  writeFileSync(join(m.demo.root, 'home', '.signed-in'), '');
+  const doctor = await open(m, 'doctor');
+  assert.equal((await doctor.finish(10_000)).code, 1);
+  assert.match(text(doctor), /To install it and sign in: taskquoin/);
+  if (sandbox) {
+    // All policy gates pass with a Claude reviewer, so the sign-in check can refuse this run.
+    rmSync(join(m.demo.root, 'home', '.signed-in'));
+    const config = join(m.demo.repo, 'taskquoin.yaml');
+    const before = readFileSync(config, 'utf8');
+    writeFileSync(config, before.replace('runtime: codex', 'runtime: claude'));
+    m.demo.git('commit', '-qam', 'Use a Claude reviewer for the signed-out check');
+    const refused = await open(m, 'run "add a sum function"');
+    assert.equal((await refused.finish(10_000)).code, 1);
+    assert.match(text(refused), /Claude Code is not signed in.*claude auth login/);
+    writeFileSync(config, before);
+    m.demo.git('commit', '-qam', 'Restore the Codex reviewer');
+    writeFileSync(join(m.demo.root, 'home', '.signed-in'), '');
+  }
+  const p = await open(m);
+  await see(p, /Set one up now\?/, 5000);
+  await key(p, ESC);
+  await see(p, /Taskquoin console/);
+  await key(p, '/run add a sum function\r');
+  await see(p, /Set one up now\?[\s\S]*Set one up now\?/);
+  await key(p, ESC);
+  await key(p, '/quit\r');
+  await p.finish(10_000);
+  assert.doesNotMatch(text(p), /Start this run\?/);
+});
+
+test('Ctrl+C cancels console installation and returns to the prompt', { skip, timeout: 25_000 }, async () => {
+  const m = machine({ config: true, motion: true });
+  const npm = join(m.demo.root, 'bin', 'npm');
+  writeFileSync(npm, '#!/bin/sh\necho "Stand-in npm waiting"\nexec sleep 20\n');
+  const p = await open(m);
+  await see(p, /Set one up now\?/);
+  await key(p, '\r');
+  await see(p, /Which AI assistant do you want to use\?/);
+  await key(p, '\r');
+  await see(p, /Install Claude Code\?/);
+  await key(p, DOWN);
+  await key(p, '\r');
+  await see(p, /Stand-in npm waiting/);
+  await key(p, 'typed-during-install');
+  await key(p, '\x03');
+  await see(p, /Installation cancelled/, 5000);
+  await see(p, /Taskquoin console/);
+  await key(p, '/quit\r');
+  assert.equal((await p.finish(10_000)).code, 0);
+  assert.doesNotMatch(text(p), /typed-during-install|Ctrl\+C is ignored here/);
+});
+
+test('init keeps the config and manifest written while first-run setup waits for sign-in', { skip, timeout: 40_000 }, async () => {
+  const m = machine({ config: false });
+  const p = await open(m, 'init');
+  await see(p, /Which AI assistant do you want to use\?/);
+  await key(p, '\r');
+  await see(p, /Install Claude Code\?/);
+  await key(p, DOWN);
+  await key(p, '\r');
+  await see(p, /Sign in now\?/);
+
+  const other = m.demo.tq(['init']);
+  assert.equal(other.code, 0, other.out);
+  const stores = join(m.demo.root, 'state', 'taskquoin', 'repos');
+  const manifest = join(stores, readdirSync(stores)[0]!, 'manifest.json');
+  const before = readFileSync(manifest, 'utf8');
+  const config = join(m.demo.repo, 'taskquoin.yaml');
+  const yaml = readFileSync(config, 'utf8');
+  await key(p, ESC);
+  await see(p, /is already there|EEXIST/);
+  assert.match(text(p), /taskquoin\.yaml is already there: kept/);
+  await see(p, /^Check$/m);
+  if (!sandbox) { await see(p, /Is it done\?/); await key(p, ESC); }
+  assert.equal((await p.finish(10_000)).code, 0);
+  assert.equal(readFileSync(config, 'utf8'), yaml);
+  assert.equal(readFileSync(manifest, 'utf8'), before);
 });

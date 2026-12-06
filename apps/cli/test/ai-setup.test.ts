@@ -26,7 +26,7 @@ const CLAUDE_OUT: Facts = { installed: { claude: true, opencode: false, codex: f
 const CLAUDE_IN: Facts = { installed: { claude: true, opencode: false, codex: false }, signedIn: { claude: true } };
 const READY = { verdict: '✔ 3 agents ready', squad: [{ ok: true, word: '' }, { ok: true, word: '' }, { ok: true, word: '' }], sandbox: true };
 
-function fake(o: { facts: Facts[]; picks: (number | undefined)[]; caps?: Caps; install?: { code: number; tail: string[] }; checks?: Awaited<ReturnType<SetupIO['check']>>[]; command?: SetupIO['command'] }) {
+function fake(o: { facts: Facts[]; picks: (number | undefined)[]; caps?: Caps; install?: { code: number; tail: string[]; output?: string[] }; checks?: Awaited<ReturnType<SetupIO['check']>>[]; command?: SetupIO['command'] }) {
   const calls: string[] = []; const out: string[] = []; const written: string[] = []; const models: ChoiceModel[] = [];
   const facts = [...o.facts]; const picks = [...o.picks]; const checks = [...(o.checks ?? [READY])];
   const io: SetupIO = {
@@ -36,7 +36,7 @@ function fake(o: { facts: Facts[]; picks: (number | undefined)[]; caps?: Caps; i
     probe: async () => { calls.push('probe'); return facts.length > 1 ? facts.shift()! : facts[0]!; },
     version: (tool) => ({ claude: '2.1.327', opencode: '1.19.5', codex: '0.157.1' })[tool],
     command: o.command ?? ((tool) => { const pkg = { claude: '@anthropic-ai/claude-code@2.1.327', opencode: 'opencode-ai@1.19.5', codex: '@openai/codex@0.157.1' }[tool]; return { bin: 'npm', args: ['install', '-g', pkg], shown: `npm install -g ${pkg}` }; }),
-    install: async (c, line) => { calls.push(`install ${c.args.join(' ')}`); line('added 3 packages in 9s'); return o.install ?? { code: 0, tail: ['added 3 packages in 9s'] }; },
+    install: async (c, line) => { calls.push(`install ${c.args.join(' ')}`); for (const l of o.install?.output ?? o.install?.tail ?? ['added 3 packages in 9s']) line(l); return o.install ?? { code: 0, tail: ['added 3 packages in 9s'] }; },
     signIn: async (tool) => { calls.push(`sign-in ${tool}`); return 0; },
     configure: async (ai) => { calls.push(`configure ${ai}`); },
     check: async () => { calls.push('check'); return checks.length > 1 ? checks.shift()! : checks[0]!; },
@@ -109,13 +109,15 @@ test('Esc at the install: nothing runs, nothing is written', async () => {
 });
 
 test('an npm failure: its last 5 lines, neutralised, one plain sentence with the fix; the flow stops there', async () => {
-  const tail = ['npm error code EACCES', 'npm error syscall mkdir', 'npm error path /usr/lib/node_modules/@anthropic-ai', 'npm error errno -13', 'npm error \x1b[31mError: EACCES: permission denied', 'npm error extra'];
-  const f = fake({ facts: [EMPTY], picks: [0, 0], install: { code: 243, tail } });
+  const tail = ['npm error', 'npm error \x1b[31mCheck the process output above.', 'npm error If you believe this might be a permissions issue, please double-check the', 'npm error permissions of the file and its containing directories, or try running', 'npm error the command again as root/Administrator. A complete log of this run can be found in: ~/.npm/_logs/debug.log'];
+  const output = ['npm error code EACCES', 'npm error syscall mkdir', 'npm error errno -13', ...tail];
+  const f = fake({ facts: [EMPTY], picks: [0, 0], install: { code: 243, tail, output } });
   assert.equal(await aiSetup(f.io), 'failed');
   const errs = f.out.filter((l) => l.startsWith('ERR '));
   assert.equal(errs.length, 6, '5 lines of npm, then the sentence');
   assert.ok(!errs.join('').includes('\x1b'), 'npm output neutralised');
-  assert.match(errs[3]!, /‹ESC›\[31mError: EACCES/);
+  assert.match(errs[1]!, /‹ESC›\[31mCheck the process output/);
+  assert.doesNotMatch(errs.slice(0, 5).join(' '), /EACCES/);
   assert.match(errs[5]!, /npm config set prefix ~\/\.npm-global/);
   assert.ok(!f.calls.some((c) => /^(sign-in|configure|check)/.test(c)));
   const net = fake({ facts: [EMPTY], picks: [0, 0], install: { code: 1, tail: ['npm error code ENOTFOUND'] } });
@@ -131,13 +133,17 @@ test('an npm failure: its last 5 lines, neutralised, one plain sentence with the
 
 test('installed but signed out: no install, the sign-in; still signed out afterwards, the command for later, and the flow goes on', async () => {
   const f = fake({ facts: [CLAUDE_OUT], picks: [0, 0] });
-  assert.equal(await aiSetup(f.io), 'ready');
+  assert.equal(await aiSetup(f.io), 'later');
   assert.ok(!f.calls.some((c) => c.startsWith('install')));
-  assert.match(f.text(), /⚠ Claude Code is not signed in\. To do it later: claude auth login/);
+  assert.match(f.written.join(""), /not signed in/);
+  assert.match(f.out.at(-1)!, /Claude Code is not signed in\. To do it later: claude auth login/);
+  assert.doesNotMatch(f.text(), /All set/);
   assert.ok(f.calls.includes('configure claude'));
+  assert.ok(f.calls.includes('check'));
   const later = fake({ facts: [CLAUDE_OUT], picks: [0, undefined] });
-  await aiSetup(later.io);
+  assert.equal(await aiSetup(later.io), 'later');
   assert.ok(!later.calls.some((c) => c.startsWith('sign-in')), 'Esc: no sign-in opened');
+  assert.match(later.out.at(-1)!, /claude auth login/);
 });
 
 test('a missing sandbox: the exact command (never run), checked again on Enter; Esc is later; a blocked agent has its fix', async () => {
@@ -166,6 +172,17 @@ test('needsSetup: Claude Code installed and not known to be signed out, or OpenC
 
 // ── renderStep and the frames ─────────────────────────────────────────────────────────────────────────────────────
 const view = (mood: StepView['squad'][number]['mood'], text: string, o: Partial<StepView> = {}): StepView => ({ squad: [0, 1, 2].map(() => ({ mood, text, tone: 'dim' as const })), ...o });
+
+test('configured tools govern setup even when a different assistant is signed in', async () => {
+  const facts: Facts = { installed: { claude: true, opencode: true, codex: false }, signedIn: { claude: false, opencode: true } };
+  assert.equal(needsSetup(facts, ['opencode']), false);
+  assert.equal(needsSetup(facts, ['claude']), true);
+  assert.equal(needsSetup(facts, ['opencode', 'codex']), true);
+  const f = fake({ facts: [CLAUDE_IN], picks: [0] });
+  f.io.configure = async () => false; // the existing configuration uses a different assistant
+  assert.equal(await aiSetup(f.io), 'later');
+  assert.doesNotMatch(f.text(), /All set/);
+});
 
 test('renderStep: figurines (4 rows kept for the bubble + 10 + name + state), the text faces, one sentence; every line fits', () => {
   setLanguage('en');

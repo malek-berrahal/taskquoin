@@ -24,8 +24,10 @@ export const SIGN_IN: Record<Tool, string> = { claude: 'claude auth login', open
 
 /** The machine now. `signedIn`: known without reading a secret (undefined: could not tell, never a reason to ask). */
 export interface Facts { installed: Record<Tool, boolean>; signedIn: Partial<Record<Tool, boolean>> }
-/** No implementer can run: neither Claude Code (installed, not known to be signed out) nor OpenCode signed in to a measured provider. */
-export const needsSetup = (f: Facts): boolean => !((f.installed.claude && f.signedIn.claude !== false) || (f.installed.opencode && f.signedIn.opencode === true));
+/** Before init, look for a usable implementer. With a config, every configured tool must be usable. */
+export const needsSetup = (f: Facts, required?: readonly Tool[]): boolean => required
+  ? required.some(tool => !f.installed[tool] || f.signedIn[tool] === false)
+  : !((f.installed.claude && f.signedIn.claude !== false) || (f.installed.opencode && f.signedIn.opencode === true));
 
 export type Tone = 'dim' | 'ok' | 'accent' | 'faint' | 'err';
 export interface SquadLine { mood: Mood; text: string; tone: Tone }
@@ -92,16 +94,16 @@ export interface SetupIO {
   /** The installer as it will run (installCommand), or why there is none. */
   command(tool: Tool): { bin: string; args: string[]; shown: string } | { unsafe: string } | 'no-home' | 'no-npm';
   /** Runs the installer, its output kept (never shown raw): `line` gets each line, the result the last 5. */
-  install(c: { bin: string; args: string[] }, line: (l: string) => void): Promise<{ code: number; tail: string[] }>;
+  install(c: { bin: string; args: string[] }, line: (l: string) => void): Promise<{ code: number; tail: string[]; cancelled?: boolean }>;
   /** The tool's own sign-in, which owns the terminal until it ends. */
   signIn(tool: Tool): Promise<number>;
   /** Step 4: init with these tools (or the config that exists, kept), then its onboarding. */
-  configure(ai: Ai): Promise<void>;
+  configure(ai: Ai): Promise<void | false>;
   /**
    * Step 5: the gates now. `verdict`: doctor's first line; `squad`: Archi, Bino, Pipo — ready, or a one-word reason;
    * `sandbox`: bubblewrap and socat usable; `fix`: the line that lifts the first block.
    */
-  check(): Promise<{ verdict: string; squad: { ok: boolean; word: string }[]; sandbox: boolean; fix?: string }>;
+  check(): Promise<{ verdict: string; squad: { ok: boolean; word: string }[]; sandbox: boolean; fix?: string; configBlocked?: boolean; ready?: boolean }>;
   /** A repeating timer (default setInterval) and the clock: fakes make the frames deterministic. */
   every?(ms: number, f: () => void): () => void;
   now?(): number;
@@ -204,16 +206,25 @@ export async function aiSetup(io: SetupIO): Promise<SetupOutcome> {
     const go = await io.choose({ question: t('setup.install.question', { tool: name }), options: [t('setup.install.yes'), t('setup.later.option')], initial: 1, cancel: 1,
       above: (_at, frame) => renderStep(asking, caps, frame) });
     if (go !== 0) { io.out(t('setup.later')); return 'later'; }
+    const permissionError = /EACCES|permission denied/i;
+    const networkError = /ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|network/i;
+    let permission = false;
+    let network = false;
     const t0 = (io.now ?? Date.now)(); let last = '';
     const working = (frame: number): StepView => ({ squad: words.map((w, i) => (uses[i] ? line('working', t('setup.state.installing') + '.'.repeat(1 + (frame % 3)), 'accent') : line('waiting', w))) });
     const r = await animate(io, (frame) => [...renderStep(working(frame), caps, frame),
       `${paint('cyan', caps.charset === 'utf8' ? SPIN[frame % SPIN.length]! : '[>]', caps)} ${t('setup.install.running', { tool: name, elapsed: duration((io.now ?? Date.now)() - t0) })}`,
       ...(last ? [paint('line', cut(`  ${last}`, Math.max(1, caps.columns - 1), mark('ellipsis', caps)), caps)] : [])],
-    () => io.install(c, (l) => { last = n(l.trim()); }));
+    () => io.install(c, (l) => {
+      permission ||= permissionError.test(l);
+      network ||= networkError.test(l);
+      last = n(l.trim());
+    }));
+    if (r.cancelled) { io.out(t('setup.install.cancelled', { tool: name })); return 'later'; }
     if (r.code !== 0) {
       for (const l of r.tail.slice(-5)) io.err(`  ${n(l)}`);
       const text = r.tail.join('\n');
-      io.err(/EACCES|permission denied/i.test(text) ? t('setup.install.eacces') : /ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|network/i.test(text) ? t('setup.install.network') : t('setup.install.failed', { code: r.code }));
+      io.err((permission || permissionError.test(text)) ? t('setup.install.eacces') : (network || networkError.test(text)) ? t('setup.install.network') : t('setup.install.failed', { code: r.code }));
       return 'failed';
     }
     f = await io.probe();
@@ -233,20 +244,28 @@ export async function aiSetup(io: SetupIO): Promise<SetupOutcome> {
       above: (_at, frame) => renderStep(asking, caps, frame) });
     if (go === 0) for (const x of unsigned) await io.signIn(x);
     f = await io.probe();
-    for (const x of unsigned) {
-      if (f.signedIn[x] === false) io.out(`${paint('amber', mark('warn', caps), caps)} ${t('setup.signin.later', { tool: TOOL_NAME[x], command: SIGN_IN[x] })}`);
-      else io.out(`${paint('green', glyph('done', caps), caps)} ${t('setup.signin.done', { tool: TOOL_NAME[x] })}`);
+    for (const x of unsigned.filter(x => f.signedIn[x] === true)) {
+      io.out(`${paint('green', glyph('done', caps), caps)} ${t('setup.signin.done', { tool: TOOL_NAME[x] })}`);
     }
   }
 
   // 4. The config: init's, with the chosen tools (an existing taskquoin.yaml is kept), then its onboarding.
   io.out(bold(t('setup.config.title'), caps));
-  await io.configure(ai);
+  const matches = (await io.configure(ai)) !== false;
 
   // 5. The check: the gates now; the sandbox's command when it is missing (Taskquoin never runs sudo), then again.
   io.out(bold(t('setup.check.title'), caps));
-  let c = await io.check();
-  io.out(c.verdict);
+  const signedOut = tools.filter(tool => f.signedIn[tool] === false);
+  const showSignIn = () => {
+    for (const tool of signedOut) io.out(`${paint('amber', mark('warn', caps), caps)} ${t('setup.signin.later', { tool: TOOL_NAME[tool], command: SIGN_IN[tool] })}`);
+  };
+  const check = async () => {
+    const result = await io.check();
+    if (result.ready === false || !signedOut.length || result.configBlocked) io.out(result.verdict);
+    return { ...result, squad: result.squad.map((agent, index) =>
+      matches && signedOut.some(tool => usesTool(ai, tool)[index]) ? { ok: false, word: t('setup.word.signin') } : agent) };
+  };
+  let c = await check();
   const final = (bob: number): StepView => ({ squad: c.squad.map((s) => (s.ok ? line('done', t('setup.state.ready'), 'ok') : line('failed', s.word, 'err'))), lift: bob });
   while (!c.sandbox) {
     io.out(t('setup.check.sandbox'));
@@ -255,15 +274,14 @@ export async function aiSetup(io: SetupIO): Promise<SetupOutcome> {
     say(final(0));
     const again = await io.choose({ question: t('setup.check.question'), options: [t('setup.check.again'), t('setup.later.option')], initial: 0, cancel: 1,
       above: (_at, frame) => renderStep(final(0), caps, frame) });
-    if (again !== 0) { io.out(t('setup.later')); return 'later'; }
-    c = await io.check();
-    io.out(c.verdict);
+    if (again !== 0) { io.out(t('setup.later')); showSignIn(); return 'later'; }
+    c = await check();
   }
   // Ready: every agent's verdict under its figurine; when all are ready a short bob (one pixel up and down, twice), then still.
-  const ok = c.squad.every((s) => s.ok);
+  const ok = matches && !signedOut.length && c.ready !== false && c.squad.every((s) => s.ok);
   say(final(0));
   if (!still(caps)) await play(io, (frame) => renderStep(final(ok && frame < BOB_FRAMES ? (frame + 1) % 2 : 0), caps, frame), ok ? BOB_FRAMES : 0);
-  if (!ok) { if (c.fix) io.out(c.fix); io.out(t('setup.later')); return 'later'; }
+  if (!ok) { if (c.fix) io.out(c.fix); io.out(t('setup.later')); showSignIn(); return 'later'; }
   io.out(`${paint('green', bold(glyph('done', caps), caps), caps)} ${t(io.surface === 'console' ? 'setup.ready.console' : 'setup.ready.cli')}`);
   return 'ready';
 }

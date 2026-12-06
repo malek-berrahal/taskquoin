@@ -328,7 +328,7 @@ export function parseConfig(text: string): TaskquoinConfig {
     if (id === 'planner' || id === 'implementer') fail(`.agents.${id}.runtime`, 'the planner reads the repository and the implementer writes code: they need claude|codex|opencode (an api judge has no tools)');
     if (!providers || !Object.hasOwn(providers, a.provider!)) fail(`.agents.${id}.provider`, `unknown provider "${a.provider}" (list it under providers)`);
   }
-  if (agents.implementer?.runtime === 'opencode' && !verify?.command) fail('.verify.command', 'required — the implementer runs no command, Taskquoin needs your test command (e.g. npm test)');
+  if (agents.implementer?.runtime === 'opencode' && !verify?.command && raw.stack !== 'unknown') fail('.verify.command', 'required — the implementer runs no command, Taskquoin needs your test command (e.g. npm test)');
   const workflow = raw.workflow !== undefined ? workflowSection(raw.workflow, agents) : undefined;
   return { version: 1, stack: raw.stack as Stack, agents, policy: { mandatory }, connectors, memory: { claudeMem: { enabled: raw.memory.claudeMem.enabled } },
     ...(verify ? { verify } : {}), ...(providers ? { providers } : {}), ...(workflow ? { workflow } : {}) };
